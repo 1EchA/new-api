@@ -60,6 +60,7 @@ const VISION_NAME_PATTERNS = [
   /vl(?:[-_]|$)/i,
   /multimodal/i,
   /-omni/i,
+  /^omni[_-]/i,
 ]
 
 const AUDIO_NAME_PATTERNS = [
@@ -70,7 +71,14 @@ const AUDIO_NAME_PATTERNS = [
   /-realtime/i,
 ]
 
-const VIDEO_NAME_PATTERNS = [/video/i, /sora/i, /veo/i, /kling/i, /pika/i]
+const VIDEO_NAME_PATTERNS = [
+  /video/i,
+  /sora/i,
+  /veo/i,
+  /kling/i,
+  /pika/i,
+  /^omni[_-]/i,
+]
 
 const CODE_NAME_PATTERNS = [/code/i, /-coder/i]
 
@@ -313,6 +321,7 @@ export type ModelMetadata = {
   knowledge_cutoff: string
   release_date: string
   parameter_count: string
+  duration_range?: string
   input_modalities: Modality[]
   output_modalities: Modality[]
   capabilities: ModelCapability[]
@@ -324,6 +333,7 @@ export type ModelMetadata = {
  */
 export function inferModelMetadata(model: PricingModel): ModelMetadata {
   const name = model.model_name || ''
+  const normalizedName = name.trim().toLowerCase()
   const rand = seededRandom(hashStringToSeed(name))
   const tags = parseModelTags(model.tags)
   const endpoints = model.supported_endpoint_types || []
@@ -338,6 +348,18 @@ export function inferModelMetadata(model: PricingModel): ModelMetadata {
 
   const fallback = inferContextAndOutputs(name, rand, endpoints)
   const cutoffAndRelease = inferReleaseAndCutoff(rand)
+  const fixedDurationMatch = normalizedName.match(
+    /^grok-video(?:-1\.5-preview)?-(10|15)s$/
+  )
+  const durationRange = /^omni_flash-10s$/i.test(normalizedName)
+    ? '10s fixed'
+    : fixedDurationMatch
+      ? `${fixedDurationMatch[1]}s fixed`
+      : /^grok-imagine-video(?:-1\.5-preview)?$/i.test(normalizedName)
+        ? 'Max 15s'
+        : /^seedance-2/i.test(normalizedName)
+          ? '4-15s'
+          : undefined
 
   return {
     context_length: model.context_length ?? fallback.context,
@@ -346,6 +368,7 @@ export function inferModelMetadata(model: PricingModel): ModelMetadata {
     release_date: model.release_date ?? cutoffAndRelease.release,
     parameter_count:
       model.parameter_count ?? pickFromBuckets(PARAM_BUCKETS, rand),
+    duration_range: durationRange,
     input_modalities: inputs,
     output_modalities: outputs,
     capabilities,

@@ -33,6 +33,39 @@ func validUserInfo(username string, role int) bool {
 	return true
 }
 
+func normalizePresentedTokenKey(raw string) string {
+	key := strings.TrimSpace(raw)
+	if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
+		key = strings.TrimSpace(key[7:])
+	}
+	key = strings.TrimPrefix(key, "sk-")
+	return key
+}
+
+func tokenLookupCandidates(raw string) []string {
+	key := normalizePresentedTokenKey(raw)
+	if key == "" {
+		return nil
+	}
+	candidates := []string{key}
+	if parts := strings.Split(key, "-"); len(parts) > 1 && parts[0] != "" && parts[0] != key {
+		candidates = append(candidates, parts[0])
+	}
+	return candidates
+}
+
+func legacyTokenParts(raw string) []string {
+	key := normalizePresentedTokenKey(raw)
+	if key == "" {
+		return nil
+	}
+	parts := strings.Split(key, "-")
+	if len(parts) > 1 && parts[0] != "" && parts[0] != key {
+		return parts
+	}
+	return nil
+}
+
 func authHelper(c *gin.Context, minRole int) {
 	session := sessions.Default(c)
 	username := session.Get("username")
@@ -222,14 +255,20 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 			c.Abort()
 			return
 		}
-		if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
-			key = strings.TrimSpace(key[7:])
+		var token *model.Token
+		var err error
+		for _, candidate := range tokenLookupCandidates(key) {
+			token, err = model.GetTokenByKey(candidate, false)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				break
+			}
 		}
-		key = strings.TrimPrefix(key, "sk-")
-		parts := strings.Split(key, "-")
-		key = parts[0]
-
-		token, err := model.GetTokenByKey(key, false)
+		if token == nil && err == nil {
+			err = gorm.ErrRecordNotFound
+		}
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				c.JSON(http.StatusUnauthorized, gin.H{
@@ -312,24 +351,28 @@ func TokenAuth() func(c *gin.Context) {
 			}
 		}
 		key := c.Request.Header.Get("Authorization")
-		parts := make([]string, 0)
-		if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
-			key = strings.TrimSpace(key[7:])
-		}
 		if key == "" || key == "midjourney-proxy" {
 			key = c.Request.Header.Get("mj-api-secret")
-			if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
-				key = strings.TrimSpace(key[7:])
-			}
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
-		} else {
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
 		}
-		token, err := model.ValidateUserToken(key)
+		var token *model.Token
+		var err error
+		var matchedLegacyParts []string
+		candidates := tokenLookupCandidates(key)
+		for idx, candidate := range candidates {
+			token, err = model.ValidateUserToken(candidate)
+			if err == nil {
+				if idx > 0 {
+					matchedLegacyParts = legacyTokenParts(key)
+				}
+				break
+			}
+			if !errors.Is(err, model.ErrTokenInvalid) {
+				break
+			}
+		}
+		if token == nil && err == nil {
+			err = model.ErrTokenInvalid
+		}
 		if token != nil {
 			id := c.GetInt("id")
 			if id == 0 {
@@ -398,7 +441,7 @@ func TokenAuth() func(c *gin.Context) {
 		}
 		common.SetContextKey(c, constant.ContextKeyUsingGroup, userGroup)
 
-		err = SetupContextForToken(c, token, parts...)
+			err = SetupContextForToken(c, token, matchedLegacyParts...)
 		if err != nil {
 			return
 		}

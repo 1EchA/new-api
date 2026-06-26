@@ -57,6 +57,9 @@ func UserCheckin(userId int) (*Checkin, error) {
 	if !setting.Enabled {
 		return nil, errors.New("签到功能未启用")
 	}
+	if setting.MinQuota < 0 || setting.MaxQuota < 0 {
+		return nil, errors.New("签到额度配置错误")
+	}
 
 	// 检查今天是否已签到
 	hasChecked, err := HasCheckedInToday(userId)
@@ -68,9 +71,14 @@ func UserCheckin(userId int) (*Checkin, error) {
 	}
 
 	// 计算随机额度奖励
-	quotaAwarded := setting.MinQuota
-	if setting.MaxQuota > setting.MinQuota {
-		quotaAwarded = setting.MinQuota + rand.Intn(setting.MaxQuota-setting.MinQuota+1)
+	minQuota := setting.MinQuota
+	maxQuota := setting.MaxQuota
+	if maxQuota < minQuota {
+		maxQuota = minQuota
+	}
+	quotaAwarded := minQuota
+	if maxQuota > minQuota {
+		quotaAwarded = minQuota + rand.Intn(maxQuota-minQuota+1)
 	}
 
 	today := time.Now().Format("2006-01-02")

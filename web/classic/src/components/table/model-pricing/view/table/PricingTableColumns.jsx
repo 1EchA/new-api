@@ -25,7 +25,9 @@ import {
   stringToColor,
   calculateModelPrice,
   getModelPriceItems,
+  getPricingModelDescription,
   getLobeHubIcon,
+  isDurationPricingModel,
 } from '../../../../../helpers';
 import {
   renderLimitedItems,
@@ -33,7 +35,15 @@ import {
 } from '../../../../common/ui/RenderUtils';
 import { useIsMobile } from '../../../../../hooks/common/useIsMobile';
 
-function renderQuotaType(type, t) {
+function renderQuotaType(record, t) {
+  if (isDurationPricingModel(record)) {
+    return (
+      <Tag color='amber' shape='circle'>
+        {t('按秒计费')}
+      </Tag>
+    );
+  }
+  const type = record?.quota_type;
   switch (type) {
     case 1:
       return (
@@ -160,7 +170,7 @@ export const getPricingTableColumns = ({
     title: t('计费类型'),
     dataIndex: 'quota_type',
     render: (text, record, index) => {
-      return renderQuotaType(parseInt(text), t);
+      return renderQuotaType(record, t);
     },
     sorter: (a, b) => a.quota_type - b.quota_type,
   };
@@ -168,7 +178,8 @@ export const getPricingTableColumns = ({
   const descriptionColumn = {
     title: t('描述'),
     dataIndex: 'description',
-    render: (text) => renderDescription(text, 200),
+    render: (text, record) =>
+      renderDescription(getPricingModelDescription(record, t), 200),
   };
 
   const tagsColumn = {

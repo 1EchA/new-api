@@ -24,6 +24,13 @@ var (
 		"o4",
 		"chatgpt",
 	}
+	OpenAIVideoModels = []string{
+		"sora-2",
+		"seedance-2",
+		"omni_flash-",
+		"grok-imagine-video",
+		"grok-video-",
+	}
 )
 
 func IsOpenAIResponseOnlyModel(modelName string) bool {
@@ -52,6 +59,16 @@ func IsOpenAITextModel(modelName string) bool {
 	modelName = strings.ToLower(modelName)
 	for _, m := range OpenAITextModels {
 		if strings.Contains(modelName, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func IsOpenAIVideoModel(modelName string) bool {
+	modelName = strings.ToLower(modelName)
+	for _, m := range OpenAIVideoModels {
+		if strings.HasPrefix(modelName, m) {
 			return true
 		}
 	}

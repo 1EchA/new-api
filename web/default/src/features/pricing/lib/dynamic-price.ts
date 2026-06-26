@@ -58,6 +58,21 @@ export type DynamicPricingSummary = {
   secondaryEntries: DynamicPriceEntry[]
 }
 
+export type RequestDurationPriceEntry = {
+  label: string
+  formula: string
+}
+
+type StaticDurationRule = {
+  label: string
+  coefficient: number
+  usesCeil?: boolean
+}
+
+function normalizePricingModelName(modelName: string): string {
+  return modelName.trim().toLowerCase()
+}
+
 const PRIMARY_DYNAMIC_FIELDS = new Set(['inputPrice', 'outputPrice'])
 
 export function isDynamicPricingModel(model: PricingModel): boolean {
@@ -186,4 +201,168 @@ export function getDynamicPricingSummary(
       (entry) => !PRIMARY_DYNAMIC_FIELDS.has(entry.field)
     ),
   }
+}
+
+function formatRequestUSD(
+  valueUSD: number,
+  options: DynamicPriceOptions
+): string {
+  const groupRatio = options.groupRatioMultiplier ?? 1
+  const priceRate = options.priceRate ?? 1
+  const usdExchangeRate = options.usdExchangeRate ?? 1
+  const displayPrice = applyRechargeRate(
+    valueUSD * groupRatio,
+    options.showRechargePrice ?? false,
+    priceRate,
+    usdExchangeRate
+  )
+
+  return formatBillingCurrencyFromUSD(displayPrice, {
+    digitsLarge: 4,
+    digitsSmall: 6,
+    abbreviate: false,
+  })
+}
+
+function extractDurationUnitPrice(body: string): {
+  coefficient: number
+  usesCeil: boolean
+} | null {
+  const normalized = body.replace(/\s+/g, ' ').trim()
+  const patterns = [
+    /ceil\(\s*param\("duration"\)\s*\*\s*([\d.]+)\s*\)/,
+    /ceil\(\s*([\d.]+)\s*\*\s*param\("duration"\)\s*\)/,
+    /param\("duration"\)\s*\*\s*([\d.]+)/,
+    /([\d.]+)\s*\*\s*param\("duration"\)/,
+  ]
+  for (const pattern of patterns) {
+    const match = normalized.match(pattern)
+    if (!match) continue
+    return {
+      coefficient: Number(match[1]),
+      usesCeil: normalized.includes('ceil('),
+    }
+  }
+  return null
+}
+
+function scanTierCalls(expr: string): Array<{ label: string; body: string }> {
+  const entries: Array<{ label: string; body: string }> = []
+  let index = 0
+
+  while (index < expr.length) {
+    const start = expr.indexOf('tier("', index)
+    if (start === -1) break
+
+    const labelStart = start + 6
+    const labelEnd = expr.indexOf('"', labelStart)
+    if (labelEnd === -1) break
+
+    const commaIndex = expr.indexOf(',', labelEnd)
+    if (commaIndex === -1) break
+
+    let depth = 0
+    let cursor = commaIndex + 1
+    for (; cursor < expr.length; cursor += 1) {
+      const char = expr[cursor]
+      if (char === '(') depth += 1
+      if (char === ')') {
+        if (depth === 0) break
+        depth -= 1
+      }
+    }
+
+    if (cursor >= expr.length) break
+
+    entries.push({
+      label: expr.slice(labelStart, labelEnd),
+      body: expr.slice(commaIndex + 1, cursor).trim(),
+    })
+    index = cursor + 1
+  }
+
+  return entries
+}
+
+export function getRequestDurationPricingSummary(
+  model: PricingModel,
+  options: DynamicPriceOptions
+): RequestDurationPriceEntry[] | null {
+  if (!isDynamicPricingModel(model) || !model.billing_expr) return null
+
+  const { billingExpr } = splitBillingExprAndRequestRules(model.billing_expr)
+  if (!billingExpr.includes('param("duration")')) return null
+
+  const entries: RequestDurationPriceEntry[] = []
+
+  for (const tier of scanTierCalls(billingExpr)) {
+    const label = tier.label
+    const body = tier.body
+    const parsed = extractDurationUnitPrice(body)
+    if (!parsed || !Number.isFinite(parsed.coefficient)) continue
+
+    const price = formatRequestUSD(parsed.coefficient, options)
+    entries.push({
+      label,
+      formula: parsed.usesCeil ? `ceil(seconds × ${price})` : `${price}/sec`,
+    })
+  }
+
+  return entries.length > 0 ? entries : null
+}
+
+function getStaticDurationRules(modelName: string): StaticDurationRule[] | null {
+  switch (normalizePricingModelName(modelName)) {
+    case 'seedance-2':
+      return [
+        { label: '480p/720p', coefficient: 1.2 },
+        { label: '1080p', coefficient: 2.7, usesCeil: true },
+      ]
+    case 'seedance-2-fast':
+      return [{ label: 'Per second', coefficient: 1.2 }]
+    case 'seedance-2-intl':
+    case 'seedance-2-intl-fast':
+    case 'seedance-2-intl-xl':
+    case 'seedance-2-intl-xl-fast':
+    case 'seedance-2-official2-fast':
+      return [{ label: 'Per second', coefficient: 1.8 }]
+    case 'seedance-2-official':
+      return [
+        { label: '480p/720p', coefficient: 1.8 },
+        { label: '1080p', coefficient: 4.2 },
+      ]
+    case 'seedance-2-official2':
+      return [
+        { label: '480p/720p', coefficient: 1.8 },
+        { label: '1080p', coefficient: 4.2 },
+        { label: 'disable_safety_checker', coefficient: 1.8 },
+      ]
+    case 'grok-imagine-video':
+      return [{ label: 'Per second', coefficient: 0.2 }]
+    case 'grok-imagine-video-1.5-preview':
+      return [{ label: 'Per second', coefficient: 0.3 }]
+    default:
+      return null
+  }
+}
+
+export function getEffectiveRequestDurationPricingSummary(
+  model: PricingModel,
+  options: DynamicPriceOptions
+): RequestDurationPriceEntry[] | null {
+  const dynamicEntries = getRequestDurationPricingSummary(model, options)
+  if (dynamicEntries && dynamicEntries.length > 0) {
+    return dynamicEntries
+  }
+
+  const staticRules = getStaticDurationRules(model.model_name || '')
+  if (!staticRules || staticRules.length === 0) return null
+
+  return staticRules.map((rule) => {
+    const price = formatRequestUSD(rule.coefficient, options)
+    return {
+      label: rule.label,
+      formula: rule.usesCeil ? `ceil(seconds × ${price})` : `${price}/sec`,
+    }
+  })
 }

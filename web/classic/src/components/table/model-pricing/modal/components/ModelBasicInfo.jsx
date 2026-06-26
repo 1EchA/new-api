@@ -20,26 +20,17 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Avatar, Typography, Tag, Space } from '@douyinfe/semi-ui';
 import { IconInfoCircle } from '@douyinfe/semi-icons';
-import { stringToColor } from '../../../../../helpers';
+import {
+  getPricingModelDescription,
+  stringToColor,
+} from '../../../../../helpers';
 
 const { Text } = Typography;
 
 const ModelBasicInfo = ({ modelData, vendorsMap = {}, t }) => {
   // 获取模型描述（使用后端真实数据）
   const getModelDescription = () => {
-    if (!modelData) return t('暂无模型描述');
-
-    // 优先使用后端提供的描述
-    if (modelData.description) {
-      return modelData.description;
-    }
-
-    // 如果没有描述但有供应商描述，显示供应商信息
-    if (modelData.vendor_description) {
-      return t('供应商信息：') + modelData.vendor_description;
-    }
-
-    return t('暂无模型描述');
+    return getPricingModelDescription(modelData, t);
   };
 
   // 获取模型标签

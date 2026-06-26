@@ -72,6 +72,10 @@ func SetRelayRouter(router *gin.Engine) {
 	relayV1Router.Use(middleware.TokenAuth())
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
 	{
+		relayV1Router.POST("/images/generations/tasks", controller.CreateImageGenerationTask)
+		relayV1Router.GET("/images/generations/tasks/:task_id", controller.GetImageGenerationTask)
+		relayV1Router.GET("/images/tasks/:task_id", controller.GetImageGenerationTask)
+
 		// WebSocket 路由（统一到 Relay）
 		wsRouter := relayV1Router.Group("")
 		wsRouter.Use(middleware.Distribute())

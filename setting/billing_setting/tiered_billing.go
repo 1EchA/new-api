@@ -22,6 +22,34 @@ type BillingSetting struct {
 	BillingExpr map[string]string `json:"billing_expr"`
 }
 
+var defaultBillingMode = map[string]string{
+	"seedance-2":                BillingModeTieredExpr,
+	"seedance-2-fast":           BillingModeTieredExpr,
+	"seedance-2-intl":           BillingModeTieredExpr,
+	"seedance-2-intl-fast":      BillingModeTieredExpr,
+	"seedance-2-intl-xl":        BillingModeTieredExpr,
+	"seedance-2-intl-xl-fast":   BillingModeTieredExpr,
+	"seedance-2-official":       BillingModeTieredExpr,
+	"seedance-2-official2":      BillingModeTieredExpr,
+	"seedance-2-official2-fast": BillingModeTieredExpr,
+	"grok-imagine-video":        BillingModeTieredExpr,
+	"grok-imagine-video-1.5-preview": BillingModeTieredExpr,
+}
+
+var defaultBillingExpr = map[string]string{
+	"seedance-2": `param("resolution") == "1080p" ? tier("1080p", ceil(param("duration") * 2.7)) : tier("480p/720p", param("duration") * 1.2)`,
+	"seedance-2-fast": `tier("per_second", param("duration") * 1.2)`,
+	"seedance-2-intl": `tier("per_second", param("duration") * 1.8)`,
+	"seedance-2-intl-fast": `tier("per_second", param("duration") * 1.8)`,
+	"seedance-2-intl-xl": `tier("per_second", param("duration") * 1.8)`,
+	"seedance-2-intl-xl-fast": `tier("per_second", param("duration") * 1.8)`,
+	"seedance-2-official": `param("resolution") == "1080p" ? tier("1080p", param("duration") * 4.2) : tier("480p/720p", param("duration") * 1.8)`,
+	"seedance-2-official2": `param("disable_safety_checker") == true && param("resolution") == "1080p" ? tier("1080p + disable_safety_checker", param("duration") * 6.0) : param("disable_safety_checker") == true ? tier("480p/720p + disable_safety_checker", param("duration") * 3.6) : param("resolution") == "1080p" ? tier("1080p", param("duration") * 4.2) : tier("480p/720p", param("duration") * 1.8)`,
+	"seedance-2-official2-fast": `tier("per_second", param("duration") * 1.8)`,
+	"grok-imagine-video": `tier("per_second", param("duration") * 0.2)`,
+	"grok-imagine-video-1.5-preview": `tier("per_second", param("duration") * 0.3)`,
+}
+
 var billingSetting = BillingSetting{
 	BillingMode: make(map[string]string),
 	BillingExpr: make(map[string]string),
@@ -39,20 +67,27 @@ func GetBillingMode(model string) string {
 	if mode, ok := billingSetting.BillingMode[model]; ok {
 		return mode
 	}
+	if mode, ok := defaultBillingMode[model]; ok {
+		return mode
+	}
 	return BillingModeRatio
 }
 
 func GetBillingExpr(model string) (string, bool) {
 	expr, ok := billingSetting.BillingExpr[model]
+	if ok {
+		return expr, true
+	}
+	expr, ok = defaultBillingExpr[model]
 	return expr, ok
 }
 
 func GetBillingModeCopy() map[string]string {
-	return lo.Assign(billingSetting.BillingMode)
+	return lo.Assign(defaultBillingMode, billingSetting.BillingMode)
 }
 
 func GetBillingExprCopy() map[string]string {
-	return lo.Assign(billingSetting.BillingExpr)
+	return lo.Assign(defaultBillingExpr, billingSetting.BillingExpr)
 }
 
 func GetPricingSyncData(base map[string]any) map[string]any {

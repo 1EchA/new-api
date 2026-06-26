@@ -48,9 +48,11 @@ import {
   type RequestRuleGroup,
   type TierCondition,
 } from '../lib/billing-expr'
+import type { RequestDurationPriceEntry } from '../lib/dynamic-price'
 
 type DynamicPricingBreakdownProps = {
   billingExpr: string | null | undefined
+  durationEntries?: RequestDurationPriceEntry[] | null
   /**
    * Label of the tier that fired for the current request. When provided,
    * the corresponding row is highlighted and tagged as "Matched". Used by
@@ -155,6 +157,7 @@ function describeGroup(
 
 export function DynamicPricingBreakdown({
   billingExpr,
+  durationEntries,
   matchedTierLabel,
   hideCacheColumns = false,
 }: DynamicPricingBreakdownProps) {
@@ -187,6 +190,9 @@ export function DynamicPricingBreakdown({
 
   const hasTiers = tiers.length > 0
   const hasRules = ruleGroups.length > 0
+  const durationEntryMap = new Map(
+    (durationEntries || []).map((entry) => [entry.label, entry.formula])
+  )
   const normalizedMatchedTierLabel = normalizeTierLabel(
     matchedTierLabel ?? undefined
   )
@@ -285,6 +291,16 @@ export function DynamicPricingBreakdown({
                     </div>
                   )}
                   <div className='grid grid-cols-2 gap-x-3 gap-y-1.5'>
+                    {durationEntryMap.has(tier.label) && (
+                      <div className='col-span-2 min-w-0'>
+                        <div className='text-muted-foreground truncate text-[10px] font-medium tracking-wider uppercase'>
+                          {t('Price formula')}
+                        </div>
+                        <div className='truncate font-mono text-sm font-semibold'>
+                          {durationEntryMap.get(tier.label)}
+                        </div>
+                      </div>
+                    )}
                     {visiblePriceFields.map((v) => {
                       const value = Number(
                         tier[v.field as string as keyof ParsedTier] || 0
@@ -314,6 +330,11 @@ export function DynamicPricingBreakdown({
                   <TableHead className='text-muted-foreground py-2 font-medium'>
                     {t('Tier')}
                   </TableHead>
+                  {durationEntryMap.size > 0 && (
+                    <TableHead className='text-muted-foreground py-2 text-right font-medium'>
+                      {t('Price formula')}
+                    </TableHead>
+                  )}
                   {visiblePriceFields.map((v) => (
                     <TableHead
                       key={v.field}
@@ -362,6 +383,11 @@ export function DynamicPricingBreakdown({
                           </div>
                         )}
                       </TableCell>
+                      {durationEntryMap.size > 0 && (
+                        <TableCell className='py-2.5 text-right align-top font-mono'>
+                          {durationEntryMap.get(tier.label) || '-'}
+                        </TableCell>
+                      )}
                       {visiblePriceFields.map((v) => {
                         const value = Number(
                           tier[v.field as string as keyof ParsedTier] || 0

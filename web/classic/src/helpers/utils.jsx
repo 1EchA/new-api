@@ -618,30 +618,46 @@ export const calculateModelPrice = ({
   quotaDisplayType = 'USD',
   precision = 4,
 }) => {
+  const normalizedModelName = (record?.model_name || '').trim().toLowerCase();
+  const isVideoGenerationModel = Array.isArray(record?.supported_endpoint_types)
+    ? record.supported_endpoint_types.includes('openai-video')
+    : false;
+  const isGrokVideoModel =
+    normalizedModelName === 'grok-imagine-video' ||
+    normalizedModelName === 'grok-imagine-video-1.5-preview' ||
+    /^grok-video(?:-1\.5-preview)?-(10|15)s$/.test(normalizedModelName);
+
   // 1. 选择实际使用的分组
   let usedGroup = selectedGroup;
   let usedGroupRatio = groupRatio[selectedGroup];
 
   if (selectedGroup === 'all' || usedGroupRatio === undefined) {
-    // 在模型可用分组中选择倍率最小的分组，若无则使用 1
-    let minRatio = Number.POSITIVE_INFINITY;
-    if (
-      Array.isArray(record.enable_groups) &&
-      record.enable_groups.length > 0
-    ) {
-      record.enable_groups.forEach((g) => {
-        const r = groupRatio[g];
-        if (r !== undefined && r < minRatio) {
-          minRatio = r;
-          usedGroup = g;
-          usedGroupRatio = r;
-        }
-      });
-    }
+    if (isGrokVideoModel) {
+      const grokRatio = groupRatio.grok;
+      usedGroup = groupRatio.grok !== undefined ? 'grok' : usedGroup;
+      usedGroupRatio =
+        grokRatio !== undefined ? grokRatio : grokVideoBaselineRatio;
+    } else {
+      // 在模型可用分组中选择倍率最小的分组，若无则使用 1
+      let minRatio = Number.POSITIVE_INFINITY;
+      if (
+        Array.isArray(record.enable_groups) &&
+        record.enable_groups.length > 0
+      ) {
+        record.enable_groups.forEach((g) => {
+          const r = groupRatio[g];
+          if (r !== undefined && r < minRatio) {
+            minRatio = r;
+            usedGroup = g;
+            usedGroupRatio = r;
+          }
+        });
+      }
 
-    // 如果找不到合适分组倍率，回退为 1
-    if (usedGroupRatio === undefined) {
-      usedGroupRatio = 1;
+      // 如果找不到合适分组倍率，回退为 1
+      if (usedGroupRatio === undefined) {
+        usedGroupRatio = 1;
+      }
     }
   }
 
@@ -650,8 +666,10 @@ export const calculateModelPrice = ({
     return {
       isDynamicPricing: true,
       billingExpr: record.billing_expr,
+      modelName: record.model_name,
       usedGroup,
       usedGroupRatio,
+      isVideoGenerationModel,
     };
   }
 
@@ -684,6 +702,7 @@ export const calculateModelPrice = ({
         isTokensDisplay: true,
         usedGroup,
         usedGroupRatio,
+        isVideoGenerationModel,
       };
     }
 
@@ -742,22 +761,27 @@ export const calculateModelPrice = ({
       unitLabel,
       isPerToken: true,
       isTokensDisplay: false,
+      modelName: record.model_name,
       usedGroup,
       usedGroupRatio,
+      isVideoGenerationModel,
     };
   }
 
   if (record.quota_type === 1) {
     // 按次计费
-    const priceUSD = parseFloat(record.model_price) * usedGroupRatio;
+    const basePriceUSD = parseFloat(record.model_price);
+    const priceUSD = basePriceUSD * usedGroupRatio;
     const displayVal = displayPrice(priceUSD);
 
     return {
       price: displayVal,
       isPerToken: false,
       isTokensDisplay: false,
+      modelName: record.model_name,
       usedGroup,
       usedGroupRatio,
+      isVideoGenerationModel,
     };
   }
 
@@ -766,9 +790,90 @@ export const calculateModelPrice = ({
     price: '-',
     isPerToken: false,
     isTokensDisplay: false,
+    modelName: record.model_name,
     usedGroup,
     usedGroupRatio,
+    isVideoGenerationModel,
   };
+};
+
+export const isDurationPricingModel = (record) =>
+  record?.billing_mode === 'tiered_expr' &&
+  typeof record?.billing_expr === 'string' &&
+  record.billing_expr.includes('param("duration")');
+
+export const getPricingModelDescription = (record, t) => {
+  if (!record) {
+    return t ? t('暂无模型描述') : '';
+  }
+
+  const normalizedModelName = (record.model_name || '').trim().toLowerCase();
+  const fixedGrokDuration = normalizedModelName.match(
+    /^grok-video(?:-1\.5-preview)?-(10|15)s$/,
+  )?.[1];
+
+  if (normalizedModelName === 'grok-imagine-video') {
+    return 'Text-to-video and image-to-video. Supports up to 15 seconds.';
+  }
+  if (normalizedModelName === 'grok-imagine-video-1.5-preview') {
+    return 'Image-to-video only. Requires one starting image. Supports up to 15 seconds.';
+  }
+  if (
+    normalizedModelName === 'grok-video-10s' ||
+    normalizedModelName === 'grok-video-15s'
+  ) {
+    return `Fixed-duration wrapper for Grok Imagine Video. Supports text-to-video and image-to-video. Locked to ${fixedGrokDuration}s.`;
+  }
+  if (
+    normalizedModelName === 'grok-video-1.5-preview-10s' ||
+    normalizedModelName === 'grok-video-1.5-preview-15s'
+  ) {
+    return `Fixed-duration wrapper for Grok Imagine Video 1.5 Preview. Image-to-video only. Locked to ${fixedGrokDuration}s.`;
+  }
+
+  if (record.description) {
+    return record.description;
+  }
+  if (record.vendor_description) {
+    return t ? t('供应商信息：') + record.vendor_description : record.vendor_description;
+  }
+  return t ? t('暂无模型描述') : '';
+};
+
+const getVideoDurationRangeLabel = (modelName) => {
+  const normalizedName = (modelName || '').trim().toLowerCase();
+  if (normalizedName === 'omni_flash-10s') {
+    return '10s fixed';
+  }
+  if (
+    normalizedName === 'grok-imagine-video' ||
+    normalizedName === 'grok-imagine-video-1.5-preview'
+  ) {
+    return 'Max 15s';
+  }
+  if (normalizedName.startsWith('seedance-2')) {
+    return '4-15s';
+  }
+  return '';
+};
+
+const formatDynamicTierLabel = (label) => {
+  switch (label) {
+    case 'standard':
+      return '480p / 720p';
+    case '1080p':
+      return '1080p';
+    case 'all_resolutions':
+      return '480p / 720p / 1080p';
+    case 'standard_safety_disabled':
+      return '480p / 720p, disable_safety_checker=true';
+    case '1080p_safety_disabled':
+      return '1080p, disable_safety_checker=true';
+    case 'fast':
+      return '';
+    default:
+      return label;
+  }
 };
 
 export const getModelPriceItems = (
@@ -776,8 +881,27 @@ export const getModelPriceItems = (
   t,
   quotaDisplayType = 'USD',
 ) => {
-  if (priceData.isDynamicPricing) {
+  const appendVideoDuration = (items) => {
+    if (!priceData?.isVideoGenerationModel) {
+      return items;
+    }
+    const durationLabel = getVideoDurationRangeLabel(priceData?.modelName);
+    if (!durationLabel) {
+      return items;
+    }
     return [
+      ...items,
+      {
+        key: 'duration',
+        label: t('生成时长'),
+        value: durationLabel,
+        suffix: '',
+      },
+    ];
+  };
+
+  if (priceData.isDynamicPricing) {
+    return appendVideoDuration([
       {
         key: 'dynamic',
         label: t('动态计费'),
@@ -785,12 +909,12 @@ export const getModelPriceItems = (
         suffix: '',
         isDynamic: true,
       },
-    ];
+    ]);
   }
 
   if (priceData.isPerToken) {
     if (quotaDisplayType === 'TOKENS' || priceData.isTokensDisplay) {
-      return [
+      return appendVideoDuration([
         {
           key: 'input-ratio',
           label: t('输入倍率'),
@@ -836,11 +960,11 @@ export const getModelPriceItems = (
       ].filter(
         (item) =>
           item.value !== null && item.value !== undefined && item.value !== '',
-      );
+      ));
     }
 
     const unitSuffix = ` / 1${priceData.unitLabel} Tokens`;
-    return [
+    return appendVideoDuration([
       {
         key: 'input',
         label: t('输入价格'),
@@ -883,21 +1007,26 @@ export const getModelPriceItems = (
         value: priceData.audioOutputPrice,
         suffix: unitSuffix,
       },
-    ].filter((item) => item.value !== null && item.value !== undefined && item.value !== '');
+    ].filter((item) => item.value !== null && item.value !== undefined && item.value !== ''));
   }
 
-  return [
+  return appendVideoDuration([
     {
       key: 'fixed',
       label: t('模型价格'),
       value: priceData.price,
       suffix: ` / ${t('次')}`,
     },
-  ].filter((item) => item.value !== null && item.value !== undefined && item.value !== '');
+  ].filter((item) => item.value !== null && item.value !== undefined && item.value !== ''));
 };
 
 // 格式化动态计费摘要（用于卡片视图，与 formatPriceInfo 风格统一）
-export const formatDynamicPriceSummary = (billingExpr, t, groupRatio = 1) => {
+export const formatDynamicPriceSummary = (
+  billingExpr,
+  t,
+  groupRatio = 1,
+  modelName = '',
+) => {
   if (!billingExpr) return <span style={{ color: 'var(--semi-color-text-1)' }}>{t('动态计费')}</span>;
 
   const quotaDisplayType = localStorage.getItem('quota_display_type') || 'USD';
@@ -916,6 +1045,11 @@ export const formatDynamicPriceSummary = (billingExpr, t, groupRatio = 1) => {
 
   const gr = groupRatio || 1;
   const exprBody = billingExpr.replace(/^v\d+:/, '');
+  const requestRuleExpr = (() => {
+    const marker = '| request:';
+    const idx = exprBody.indexOf(marker);
+    return idx >= 0 ? exprBody.slice(0, idx).trim() : exprBody;
+  })();
   const tierMatches = exprBody.match(/tier\(/g) || [];
   const tierCount = tierMatches.length;
 
@@ -931,17 +1065,69 @@ export const formatDynamicPriceSummary = (billingExpr, t, groupRatio = 1) => {
 
   const hasTimeCondition = /\b(?:hour|minute|weekday|month|day)\(/.test(exprBody);
   const hasRequestCondition = /\b(?:param|header)\(/.test(exprBody);
+  const durationPatterns = [
+    /ceil\(\s*param\("duration"\)\s*\*\s*([\d.]+)\s*\)/,
+    /ceil\(\s*([\d.]+)\s*\*\s*param\("duration"\)\s*\)/,
+    /param\("duration"\)\s*\*\s*([\d.]+)/,
+    /([\d.]+)\s*\*\s*param\("duration"\)/,
+  ];
+
+  const formatMoney = (value) => `${symbol}${(value * gr * rate).toFixed(4)}`;
+  const extractDurationPrice = (body) => {
+    const normalized = body.replace(/\s+/g, ' ').trim();
+    for (const pattern of durationPatterns) {
+      const match = normalized.match(pattern);
+      if (!match) continue;
+      const coefficient = Number(match[1]);
+      if (!Number.isFinite(coefficient)) continue;
+      return {
+        coefficient,
+        usesCeil: normalized.includes('ceil('),
+      };
+    }
+    return null;
+  };
+
+  const requestDurationEntries = [];
+  const tierCallRegex = /tier\("([^"]+)"\s*,([\s\S]*?)\)(?=\s*(?:\?|:|$))/g;
+  let tierMatch;
+  while ((tierMatch = tierCallRegex.exec(requestRuleExpr)) !== null) {
+    const parsed = extractDurationPrice(tierMatch[2]);
+    if (!parsed) continue;
+    requestDurationEntries.push({
+      label: formatDynamicTierLabel(tierMatch[1]),
+      formula: parsed.usesCeil
+        ? `ceil(seconds × ${formatMoney(parsed.coefficient)})`
+        : `${formatMoney(parsed.coefficient)}/sec`,
+    });
+  }
 
   const tags = [];
   if (tierCount > 1) tags.push(`${tierCount}${t('档')}`);
   if (hasTimeCondition) tags.push(t('含时间条件'));
   if (hasRequestCondition) tags.push(t('含请求条件'));
+  const durationLabel = getVideoDurationRangeLabel(modelName);
 
   const unitSuffix = ' / 1M Tokens';
   const lineStyle = { color: 'var(--semi-color-text-1)' };
 
   return (
     <>
+      {requestDurationEntries.length > 0 && (
+        <>
+          {requestDurationEntries.slice(0, 2).map((entry) => (
+            <span key={`${entry.label}-${entry.formula}`} style={lineStyle}>
+              {entry.label ? `${entry.label} ` : ''}
+              {entry.formula}
+            </span>
+          ))}
+          {durationLabel && (
+            <span style={lineStyle}>
+              {t('生成时长')} {durationLabel}
+            </span>
+          )}
+        </>
+      )}
       {hasCoeffs && (
         <>
           {varLabels.map(([key, label]) =>

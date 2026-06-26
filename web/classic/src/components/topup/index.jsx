@@ -738,12 +738,33 @@ const TopUp = () => {
 
   // 划转邀请额度
   const transfer = async () => {
-    if (transferAmount < getQuotaPerUnit()) {
+    const quota = Number(transferAmount);
+    if (!Number.isFinite(quota) || quota < getQuotaPerUnit()) {
       showError(t('划转金额最低为') + ' ' + renderQuota(getQuotaPerUnit()));
       return;
     }
     const res = await API.post(`/api/user/aff_transfer`, {
-      quota: transferAmount,
+      quota,
+    });
+    const { success, message } = res.data;
+    if (success) {
+      showSuccess(message);
+      setOpenTransfer(false);
+      getUserQuota().then();
+    } else {
+      showError(message);
+    }
+  };
+
+  const handleTransferAll = async () => {
+    const availableQuota = Number(userState?.user?.aff_quota || 0);
+    if (!Number.isFinite(availableQuota) || availableQuota < getQuotaPerUnit()) {
+      showError(t('划转金额最低为') + ' ' + renderQuota(getQuotaPerUnit()));
+      return;
+    }
+    setTransferAmount(availableQuota);
+    const res = await API.post(`/api/user/aff_transfer`, {
+      quota: availableQuota,
     });
     const { success, message } = res.data;
     if (success) {
@@ -915,6 +936,7 @@ const TopUp = () => {
         getQuotaPerUnit={getQuotaPerUnit}
         transferAmount={transferAmount}
         setTransferAmount={setTransferAmount}
+        handleTransferAll={handleTransferAll}
       />
 
       {/* 充值确认模态框 */}
@@ -1022,6 +1044,7 @@ const TopUp = () => {
           userState={userState}
           renderQuota={renderQuota}
           setOpenTransfer={setOpenTransfer}
+          handleTransferAll={handleTransferAll}
           affLink={affLink}
           handleAffLinkClick={handleAffLinkClick}
           complianceConfirmed={topupInfo.payment_compliance_confirmed !== false}

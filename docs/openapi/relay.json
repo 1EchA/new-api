@@ -187,7 +187,7 @@
       "post": {
         "summary": "创建聊天对话",
         "deprecated": false,
-        "description": "根据对话历史创建模型响应。支持流式和非流式响应。\n\n兼容 OpenAI Chat Completions API。\n",
+        "description": "根据对话历史创建模型响应。支持流式和非流式响应。\n\n兼容 OpenAI Chat Completions API。\n\nGrok 文本模型也可直接走这个接口，例如：\n- `grok-4.20-auto`\n- `grok-4.20-fast`\n- `grok-4.20-0309-reasoning`\n\n最小请求示例：\n```json\n{\n  \"model\": \"grok-4.20-auto\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Write a concise product tagline for an AI video platform.\"\n    }\n  ]\n}\n```\n",
         "operationId": "createChatCompletion",
         "tags": [
           "OpenAI格式(Chat)"
@@ -249,7 +249,7 @@
       "post": {
         "summary": "创建响应 (OpenAI Responses API)",
         "deprecated": false,
-        "description": "OpenAI Responses API，用于创建模型响应。\n支持多轮对话、工具调用、推理等功能。\n",
+        "description": "OpenAI Responses API，用于创建模型响应。\n支持多轮对话、工具调用、推理等功能。\n\n如果你的客户端优先走 Responses 风格，Grok 文本模型也可直接在这里调用，例如：\n- `grok-4.20-auto`\n- `grok-4.20-0309-reasoning`\n\n最小请求示例：\n```json\n{\n  \"model\": \"grok-4.20-0309-reasoning\",\n  \"input\": \"Summarize the tradeoffs between sync and async video generation APIs in 5 bullet points.\"\n}\n```\n",
         "operationId": "createResponse",
         "tags": [
           "OpenAI格式(Responses)"
@@ -285,26 +285,26 @@
         ]
       }
     },
-	    "/v1/responses/compact": {
-	      "post": {
-	        "summary": "压缩对话 (OpenAI Responses API)",
-	        "deprecated": false,
-	        "description": "OpenAI Responses API，用于对长对话进行 compaction。",
-	        "operationId": "compactResponse",
+    "/v1/responses/compact": {
+      "post": {
+        "summary": "压缩对话 (OpenAI Responses API)",
+        "deprecated": false,
+        "description": "OpenAI Responses API，用于对长对话进行 compaction。",
+        "operationId": "compactResponse",
         "tags": [
           "OpenAI格式(Responses)"
         ],
         "parameters": [],
-	        "requestBody": {
-	          "content": {
-	            "application/json": {
-	              "schema": {
-	                "$ref": "#/components/schemas/ResponsesCompactionRequest"
-	              }
-	            }
-	          },
-	          "required": true
-	        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponsesCompactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "成功压缩对话",
@@ -327,9 +327,9 @@
     },
     "/v1/images/generations": {
       "post": {
-        "summary": "生成图像(qwen-image)",
+        "summary": "生成图像(OpenAI兼容)",
         "deprecated": false,
-        "description": " 百炼qwen-image系列图片生成",
+        "description": "OpenAI 兼容图片生成接口。\n\n当前除 Qwen 图片模型外，也支持 Grok 图片模型：\n- `grok-imagine-image`\n- `grok-imagine-image-lite`\n- `grok-imagine-image-pro`\n\nGrok 图片模型建议优先按 OpenAI 风格请求：\n```json\n{\n  \"model\": \"grok-imagine-image-pro\",\n  \"prompt\": \"A cinematic neon alley in Tokyo after rain, reflective pavement, shallow depth of field.\",\n  \"size\": \"1024x1024\"\n}\n```\n",
         "operationId": "createImage",
         "tags": [
           "图片生成/Qwen千问"
@@ -443,9 +443,9 @@
     },
     "/v1/images/edits": {
       "post": {
-        "summary": "编辑图像(qwen-image-edit)",
+        "summary": "编辑图像(OpenAI兼容)",
         "deprecated": false,
-        "description": " 百炼qwen-image系列图片生成",
+        "description": "OpenAI 兼容图片编辑接口。\n\n当前除 Qwen 编辑模型外，也支持 Grok 图片编辑模型：\n- `grok-imagine-image-edit`\n\nGrok 图片编辑建议使用 OpenAI 图片编辑格式，至少传入：\n- `model`\n- `image` 或 `image[]`\n- `prompt`\n\n最小请求示例：\n```json\n{\n  \"model\": \"grok-imagine-image-edit\",\n  \"image\": \"https://example.com/source.png\",\n  \"prompt\": \"Replace the background with a warm sunset beach while preserving the subject pose.\"\n}\n```\n",
         "operationId": "createImage",
         "tags": [
           "图片生成/Qwen千问"
@@ -545,39 +545,102 @@
     },
     "/v1/videos": {
       "post": {
-        "summary": "创建视频 ",
+        "summary": "创建视频任务",
         "deprecated": false,
-        "description": "OpenAI 兼容的视频生成接口。\n\n参考文档: https://platform.openai.com/docs/api-reference/videos/create\n",
+        "description": "OpenAI 兼容的任务型视频生成接口。\n\n调用流程：\n1. `POST /v1/videos` 提交生成请求。\n2. 从响应中的 `task_id` 或 `query_endpoint` 获取任务标识。\n3. 轮询 `GET /v1/videos/{task_id}`，直到 `completed=true` 或 `failed=true`。\n4. 成功后使用响应中的 `video_url`，或调用 `GET /v1/videos/{task_id}/content` 获取最终视频内容。\n\n当前已验证的视频模型包括：\n- `omni_flash-10s`\n  - 固定 `10s`\n  - 支持文生视频\n  - 支持图生视频，推荐传 `image_url`\n- `grok-video-10s`\n  - 固定 `10s`\n  - 对应上游 `grok-imagine-video`\n  - 适合文生视频、单图生视频、多图参考\n- `grok-video-15s`\n  - 固定 `15s`\n  - 对应上游 `grok-imagine-video`\n  - 适合文生视频、单图生视频、多图参考\n- `grok-video-1.5-preview-10s`\n  - 固定 `10s`\n  - 对应上游 `grok-imagine-video-1.5-preview`\n  - 只支持单图生视频，必须传起始图\n- `grok-video-1.5-preview-15s`\n  - 固定 `15s`\n  - 对应上游 `grok-imagine-video-1.5-preview`\n  - 只支持单图生视频，必须传起始图\n- `grok-imagine-video`\n  - 支持文生视频\n  - 支持图生视频\n  - 支持 `reference_images`\n  - 当前多图请求实测传 `15` 会在提交回包里规范成 `seconds: \"10\"`\n- `grok-imagine-video-1.5-preview`\n  - 只支持图生视频\n  - 不支持纯文生视频\n  - 不支持 `reference_images` 多图参考\n  - 请求里必须带 `image_url`、`image` 或 `images[0]`\n  - 只传 `prompt` 时，上游会返回 `Text-to-video is not supported for this model.`\n\n\n\nGrok 视频支持比例：`auto`、`1:1`、`16:9`、`9:16`、`4:3`、`3:4`、`3:2`、`2:3`。推荐传 `aspect_ratio` + `resolution`，例如 `aspect_ratio: \"16:9\"`、`resolution: \"720p\"`。如果客户端只能传 `size`，可用 `1280x720` 或 `720x1280`。\n\n兼容说明：\n- 通过当前 `multimodal` 站内兼容层调用 Grok 视频时，建议把 `seconds` 写成字符串\n- 固定时长包装模型会强制覆盖请求里的 `seconds` / `duration`\n- `grok-video-1.5-preview-*` 只应传单张起始图，不要传 `reference_images`\n- 多图请求建议在 `prompt` 里显式写 `<IMAGE_1>`、`<IMAGE_2>`，避免上游默认偏向最后一张图\n- `GET /v1/videos/{task_id}/content` 请直接使用 `GET` 获取视频流，不要先用 `HEAD` 预探测\n\nGrok 固定时长模型最小请求示例：\n```json\n{\n  \"model\": \"grok-video-1.5-preview-10s\",\n  \"prompt\": \"Animate the character with subtle blinking, a slight head turn, and gentle hair movement. Keep the framing stable and cinematic.\",\n  \"image_url\": \"https://example.com/input.jpg\",\n  \"size\": \"1280x720\"\n}\n```\n\n参考文档: https://platform.openai.com/docs/api-reference/videos/create",
         "operationId": "createVideo",
         "tags": [
           "视频生成/Sora兼容格式"
         ],
         "parameters": [],
         "requestBody": {
+          "required": true,
           "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoRequest"
+              },
+              "examples": {
+                "text_to_video": {
+                  "summary": "文生视频",
+                  "value": {
+                    "model": "omni_flash-10s",
+                    "prompt": "A silver train cutting through a snowy mountain pass at dawn, cinematic camera movement.",
+                    "duration": 10,
+                    "aspect_ratio": "16:9"
+                  }
+                },
+                "image_to_video": {
+                  "summary": "图生视频",
+                  "value": {
+                    "model": "omni_flash-10s",
+                    "prompt": "The subject slowly turns toward the camera with natural cinematic motion.",
+                    "image_url": "https://example.com/reference.png",
+                    "duration": 10,
+                    "aspect_ratio": "16:9"
+                  }
+                },
+                "grok_image_to_video": {
+                  "summary": "Grok 固定时长图生视频",
+                  "value": {
+                    "model": "grok-video-1.5-preview-10s",
+                    "prompt": "A tiger running across a grassland, cinematic daylight.",
+                    "image_url": "https://example.com/input.jpg",
+                    "size": "1280x720"
+                  }
+                },
+                "grok_multi_image_video": {
+                  "summary": "Grok 多图参考视频",
+                  "value": {
+                    "model": "grok-video-10s",
+                    "prompt": "The face of <IMAGE_1> wearing the red jacket from <IMAGE_2>, looking at camera, portrait shot.",
+                    "reference_images": [
+                      {
+                        "url": "https://example.com/character.webp"
+                      },
+                      {
+                        "url": "https://example.com/jacket.jpg"
+                      }
+                    ],
+                    "aspect_ratio": "9:16",
+                    "resolution": "720p"
+                  }
+                }
+              }
+            },
             "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "properties": {
                   "model": {
                     "description": "模型名称",
-                    "example": "sora-2",
+                    "example": "omni_flash-10s",
                     "type": "string"
                   },
                   "prompt": {
                     "description": "提示词",
-                    "example": "cute cat dance",
+                    "example": "A silver train cutting through a snowy mountain pass at dawn, cinematic camera movement.",
                     "type": "string"
                   },
-                  "seconds": {
-                    "description": "生成秒数",
-                    "example": "8",
+                  "duration": {
+                    "description": "视频时长（秒）",
+                    "example": 10,
+                    "type": "number"
+                  },
+                  "aspect_ratio": {
+                    "description": "画面比例",
+                    "example": "16:9",
+                    "type": "string"
+                  },
+                  "image_url": {
+                    "description": "参考图片 URL",
+                    "example": "https://example.com/reference.png",
                     "type": "string"
                   },
                   "input_reference": {
                     "format": "binary",
                     "type": "string",
-                    "description": "参考图片文件",
+                    "description": "兼容部分旧客户端的参考图片文件上传字段",
                     "example": ""
                   }
                 }
@@ -592,83 +655,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "视频 ID"
-                    },
-                    "object": {
-                      "type": "string",
-                      "description": "对象类型"
-                    },
-                    "model": {
-                      "type": "string",
-                      "description": "使用的模型"
-                    },
-                    "status": {
-                      "type": "string",
-                      "description": "任务状态"
-                    },
-                    "progress": {
-                      "type": "integer",
-                      "description": "进度百分比"
-                    },
-                    "created_at": {
-                      "type": "integer",
-                      "description": "创建时间戳"
-                    },
-                    "seconds": {
-                      "type": "string",
-                      "description": "视频时长"
-                    },
-                    "completed_at": {
-                      "type": "integer",
-                      "description": "完成时间戳"
-                    },
-                    "expires_at": {
-                      "type": "integer",
-                      "description": "过期时间戳"
-                    },
-                    "size": {
-                      "type": "string",
-                      "description": "视频尺寸"
-                    },
-                    "error": {
-                      "$ref": "#/components/schemas/OpenAIVideoError"
-                    },
-                    "metadata": {
-                      "type": "object",
-                      "description": "额外元数据",
-                      "additionalProperties": true,
-                      "properties": {}
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "object",
-                    "model",
-                    "status",
-                    "progress",
-                    "created_at",
-                    "seconds"
-                  ]
+                  "$ref": "#/components/schemas/VideoResponse"
                 },
                 "example": {
-                  "id": "sora-2-123456",
-                  "object": "video",
-                  "model": "sora-2",
+                  "id": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM",
+                  "task_id": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM",
+                  "model": "omni_flash-10s",
                   "status": "queued",
                   "progress": 0,
-                  "created_at": 1764347090922,
-                  "seconds": "8"
+                  "query_endpoint": "/v1/videos/task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM"
                 }
               }
             },
             "headers": {}
           },
           "400": {
-            "description": "请求参数错误",
+            "description": "请求参数错误或模型参数不支持",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "403": {
+            "description": "额度不足或分组无权访问该视频模型",
             "content": {
               "application/json": {
                 "schema": {
@@ -688,9 +701,9 @@
     },
     "/v1/videos/{task_id}": {
       "get": {
-        "summary": "获取视频任务状态 ",
+        "summary": "查询视频任务状态",
         "deprecated": false,
-        "description": "OpenAI 兼容的视频任务状态查询接口。\n\n返回视频任务的详细状态信息。\n",
+        "description": "OpenAI 兼容的视频任务查询接口。\n\n这是任务轮询接口，不会直接返回 MP4 二进制。\n请持续查询，直到：\n- `completed=true`：可使用 `video_url` 或 `/v1/videos/{task_id}/content` 取结果\n- `failed=true`：读取错误信息并停止轮询",
         "operationId": "getVideo",
         "tags": [
           "视频生成/Sora兼容格式"
@@ -699,9 +712,9 @@
           {
             "name": "task_id",
             "in": "path",
-            "description": "视频任务 ID",
+            "description": "本地公开任务 ID，由 `POST /v1/videos` 返回",
             "required": true,
-            "example": "sora-2-123456",
+            "example": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM",
             "schema": {
               "type": "string"
             }
@@ -713,55 +726,25 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "object": {
-                      "type": "string"
-                    },
-                    "model": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "string"
-                    },
-                    "progress": {
-                      "type": "integer"
-                    },
-                    "created_at": {
-                      "type": "integer"
-                    },
-                    "seconds": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "object",
-                    "model",
-                    "status",
-                    "progress",
-                    "created_at",
-                    "seconds"
-                  ]
+                  "$ref": "#/components/schemas/VideoTaskResponse"
                 },
                 "example": {
-                  "id": "sora-2-123456",
-                  "object": "video",
-                  "model": "sora-2",
-                  "status": "queued",
-                  "progress": 0,
-                  "created_at": 1764347090922,
-                  "seconds": "8"
+                  "id": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM",
+                  "task_id": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM",
+                  "status": "completed",
+                  "progress": 100,
+                  "completed": true,
+                  "failed": false,
+                  "query_endpoint": "/v1/videos/task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM",
+                  "upstream_task_id": "task_xjLcaDHEfB2xrz7XVWzmF9UZsHy6l0xn",
+                  "video_url": "https://videos-us3.ss2.life/video/xxxx?Expires=1780418564&Signature=xxx"
                 }
               }
             },
             "headers": {}
           },
           "404": {
-            "description": "任务不存在",
+            "description": "任务不存在或当前 key 无权访问该任务",
             "content": {
               "application/json": {
                 "schema": {
@@ -781,9 +764,9 @@
     },
     "/v1/videos/{task_id}/content": {
       "get": {
-        "summary": "获取视频内容",
+        "summary": "下载视频内容",
         "deprecated": false,
-        "description": "获取已完成视频任务的视频文件内容。\n\n此接口会代理返回视频文件流。\n",
+        "description": "获取已完成视频任务的最终视频内容。\n\n推荐在任务状态 `completed=true` 后再调用。\n如果上游返回的是签名下载地址，该接口会代理返回最终内容流。",
         "operationId": "getVideoContent",
         "tags": [
           "视频生成/Sora兼容格式"
@@ -792,9 +775,9 @@
           {
             "name": "task_id",
             "in": "path",
-            "description": "视频任务 ID",
+            "description": "本地公开任务 ID，由 `POST /v1/videos` 返回",
             "required": true,
-            "example": "video-abc123",
+            "example": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM",
             "schema": {
               "type": "string"
             }
@@ -802,7 +785,7 @@
         ],
         "responses": {
           "200": {
-            "description": "成功获取视频内容",
+            "description": "成功获取视频内容（通常为 MP4 流）",
             "content": {
               "video/mp4": {
                 "schema": {
@@ -814,7 +797,7 @@
             "headers": {}
           },
           "404": {
-            "description": "视频不存在或未完成",
+            "description": "视频不存在、任务未完成，或当前 key 无权访问该任务",
             "content": {
               "application/json": {
                 "schema": {
@@ -3170,9 +3153,9 @@
           }
         }
       },
-	      "ResponsesCompactionResponse": {
-	        "type": "object",
-	        "properties": {
+      "ResponsesCompactionResponse": {
+        "type": "object",
+        "properties": {
           "id": {
             "type": "string"
           },
@@ -3197,44 +3180,44 @@
             "type": "object",
             "properties": {}
           }
-	        }
-	      },
-	      "ResponsesCompactionRequest": {
-	        "type": "object",
-	        "required": [
-	          "model"
-	        ],
-	        "properties": {
-	          "model": {
-	            "type": "string"
-	          },
-	          "input": {
-	            "description": "输入内容，可以是字符串或消息数组",
-	            "oneOf": [
-	              {
-	                "type": "string"
-	              },
-	              {
-	                "type": "array",
-	                "items": {
-	                  "type": "object",
-	                  "properties": {}
-	                }
-	              }
-	            ]
-	          },
-	          "instructions": {
-	            "type": "string"
-	          },
-	          "previous_response_id": {
-	            "type": "string"
-	          }
-	        }
-	      },
-	      "ResponsesStreamResponse": {
-	        "type": "object",
-	        "properties": {
-	          "type": {
+        }
+      },
+      "ResponsesCompactionRequest": {
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "input": {
+            "description": "输入内容，可以是字符串或消息数组",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            ]
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "previous_response_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ResponsesStreamResponse": {
+        "type": "object",
+        "properties": {
+          "type": {
             "type": "string"
           },
           "response": {
@@ -4167,56 +4150,66 @@
       },
       "VideoRequest": {
         "type": "object",
-        "description": "视频生成请求",
+        "description": "视频生成请求。`/v1/videos` 是任务型接口，提交后返回任务 ID，需要继续轮询 `/v1/videos/{task_id}`。当前已验证 `omni_flash-10s`、`grok-imagine-video`、`grok-imagine-video-1.5-preview` 以及固定时长包装模型 `grok-video-10s`、`grok-video-15s`、`grok-video-1.5-preview-10s`、`grok-video-1.5-preview-15s` 可用；其中 `grok-imagine-video` 支持文生视频、图生视频和 `reference_images`，多图请求当前实测传 `15` 会在提交回包里规范成 `10`；`grok-imagine-video-1.5-preview` 只支持单图生视频，不支持纯文生视频，也不支持 `reference_images` 多图参考。通过当前 `multimodal` 兼容层调用 Grok 视频时，建议把 `seconds` 写成字符串；固定时长包装模型会覆盖请求中的 `seconds` / `duration`。",
         "properties": {
           "model": {
             "type": "string",
-            "description": "模型/风格 ID",
-            "example": "kling-v1"
+            "description": "模型 ID。不同模型支持的字段子集不同；当前已验证 `omni_flash-10s`、`grok-imagine-video`、`grok-imagine-video-1.5-preview`，以及固定时长包装模型 `grok-video-10s`、`grok-video-15s`、`grok-video-1.5-preview-10s`、`grok-video-1.5-preview-15s`。",
+            "example": "grok-imagine-video-1.5-preview"
           },
           "prompt": {
             "type": "string",
-            "description": "文本描述提示词",
-            "example": "宇航员站起身走了"
+            "description": "文本提示词。文本生视频必填；图生视频通常也建议传。",
+            "example": "A silver train cutting through a snowy mountain pass at dawn, cinematic camera movement."
           },
           "image": {
             "type": "string",
-            "description": "图片输入 (URL 或 Base64)",
+            "description": "兼容字段。图片输入（URL 或 Base64）。如果未传 `image_url`，系统会尝试使用该字段。",
             "example": "https://example.com/image.jpg"
           },
           "duration": {
             "type": "number",
-            "description": "视频时长（秒）",
-            "example": 5
+            "description": "视频时长（秒）。`omni_flash-10s` 固定 `10`；Grok 视频模型最大 `15`。部分客户端也会传 `seconds`，系统会兼容归一化。",
+            "example": 10
           },
           "width": {
             "type": "integer",
-            "description": "视频宽度",
+            "description": "视频宽度。仅部分上游支持；如果同时传了 `aspect_ratio`，通常以上游规则为准。",
             "example": 1280
           },
           "height": {
             "type": "integer",
-            "description": "视频高度",
+            "description": "视频高度。仅部分上游支持；如果同时传了 `aspect_ratio`，通常以上游规则为准。",
             "example": 720
           },
           "fps": {
             "type": "integer",
-            "description": "视频帧率",
+            "description": "视频帧率。仅部分上游支持。",
             "example": 30
           },
           "seed": {
             "type": "integer",
-            "description": "随机种子",
+            "description": "随机种子。仅部分上游支持。",
             "example": 20231234
           },
           "n": {
             "type": "integer",
-            "description": "生成视频数量",
+            "description": "生成数量。任务型视频接口通常建议固定为 `1`。",
             "example": 1
+          },
+          "seconds": {
+            "type": "string",
+            "description": "兼容部分 Grok 客户端的时长字段。可传字符串秒数，例如 `5`。如果同时传了 `duration`，系统会按兼容逻辑归一化。",
+            "example": "5"
+          },
+          "size": {
+            "type": "string",
+            "description": "兼容部分 Grok 客户端的分辨率字段，例如 `1280x720`。",
+            "example": "1280x720"
           },
           "response_format": {
             "type": "string",
-            "description": "响应格式",
+            "description": "响应格式。任务型接口通常返回任务状态对象，而不是直接返回二进制视频。",
             "example": "url"
           },
           "user": {
@@ -4226,52 +4219,118 @@
           },
           "metadata": {
             "type": "object",
-            "description": "扩展参数 (如 negative_prompt, style, quality_level 等)",
+            "description": "扩展参数（如 `negative_prompt`、`style`、`quality_level` 等）。只有上游支持时才会生效。",
             "additionalProperties": true,
             "properties": {}
+          },
+          "image_url": {
+            "type": "string",
+            "description": "图生视频输入图片 URL。对 Omni 一类上游，推荐优先使用该字段。",
+            "example": "https://example.com/reference.png"
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "description": "支持值：`auto`、`1:1`、`16:9`、`9:16`、`4:3`、`3:4`、`3:2`、`2:3`。Grok 视频推荐搭配 `resolution: \"720p\"` 使用；也可用 `size` 传 `1280x720` 或 `720x1280`。",
+            "example": "16:9"
           }
         }
       },
       "VideoResponse": {
         "type": "object",
-        "description": "视频生成任务提交响应",
+        "description": "视频生成任务提交响应。成功后请使用 `task_id` 或 `query_endpoint` 轮询任务状态。",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "本地公开任务 ID",
+            "example": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM"
+          },
           "task_id": {
             "type": "string",
-            "description": "任务 ID",
-            "example": "abcd1234efgh"
+            "description": "本地公开任务 ID。通常与 `id` 相同。",
+            "example": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM"
+          },
+          "model": {
+            "type": "string",
+            "description": "实际使用的模型。",
+            "example": "omni_flash-10s"
           },
           "status": {
             "type": "string",
-            "description": "任务状态",
+            "description": "任务初始状态，通常为 `queued`。",
             "example": "queued"
+          },
+          "progress": {
+            "type": "integer",
+            "description": "初始进度。",
+            "example": 0
+          },
+          "query_endpoint": {
+            "type": "string",
+            "description": "推荐轮询地址。",
+            "example": "/v1/videos/task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM"
           }
         }
       },
       "VideoTaskResponse": {
         "type": "object",
-        "description": "视频任务状态查询响应",
+        "description": "视频任务状态查询响应。客户应持续轮询该接口，直到 `completed=true` 或 `failed=true`。",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "本地公开任务 ID",
+            "example": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM"
+          },
           "task_id": {
             "type": "string",
-            "description": "任务 ID",
-            "example": "abcd1234efgh"
+            "description": "本地公开任务 ID。通常与 `id` 相同。",
+            "example": "task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM"
           },
           "status": {
             "type": "string",
             "description": "任务状态",
             "enum": [
               "queued",
+              "submitted",
               "in_progress",
               "completed",
               "failed"
             ],
             "example": "completed"
           },
+          "progress": {
+            "type": "integer",
+            "description": "进度百分比，0-100。",
+            "example": 100
+          },
+          "completed": {
+            "type": "boolean",
+            "description": "是否已完成。",
+            "example": true
+          },
+          "failed": {
+            "type": "boolean",
+            "description": "是否失败。",
+            "example": false
+          },
+          "query_endpoint": {
+            "type": "string",
+            "description": "推荐轮询地址。",
+            "example": "/v1/videos/task_P0vFwD6279uw2PVdjNTGayap9qZnpVKM"
+          },
+          "upstream_task_id": {
+            "type": "string",
+            "description": "上游任务 ID。一般只用于服务端排障，客户应优先使用本地 `task_id`。",
+            "example": "task_xjLcaDHEfB2xrz7XVWzmF9UZsHy6l0xn"
+          },
           "url": {
             "type": "string",
-            "description": "视频资源 URL（成功时）",
+            "description": "兼容字段，成功时的视频资源 URL。",
             "example": "https://example.com/video.mp4"
+          },
+          "video_url": {
+            "type": "string",
+            "description": "视频资源 URL（成功时）。通常为带签名时效链接。",
+            "example": "https://videos-us3.ss2.life/video/xxxx?Expires=1780418564&Signature=xxx"
           },
           "format": {
             "type": "string",

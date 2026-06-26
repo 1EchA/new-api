@@ -38,7 +38,12 @@ export function Profile() {
   const { status } = useStatus()
   const permissions = useAuthStore((s) => s.auth.user?.permissions)
 
-  const checkinEnabled = status?.checkin_enabled === true
+  const checkinAllowedGroups = Array.isArray(status?.checkin_allowed_groups)
+    ? (status.checkin_allowed_groups as string[])
+    : []
+  const checkinGroupAllowed =
+    !!profile?.group && checkinAllowedGroups.includes(profile.group)
+  const checkinEnabled = status?.checkin_enabled === true && checkinGroupAllowed
   const turnstileEnabled = !!(
     status?.turnstile_check && status?.turnstile_site_key
   )

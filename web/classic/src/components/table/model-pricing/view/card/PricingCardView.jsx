@@ -39,7 +39,9 @@ import {
   calculateModelPrice,
   formatPriceInfo,
   formatDynamicPriceSummary,
+  getPricingModelDescription,
   getLobeHubIcon,
+  isDurationPricingModel,
 } from '../../../../../helpers';
 import PricingCardSkeleton from './PricingCardSkeleton';
 import { useMinimumLoadingTime } from '../../../../../hooks/common/useMinimumLoadingTime';
@@ -149,7 +151,7 @@ const PricingCardView = ({
 
   // 获取模型描述
   const getModelDescription = (record) => {
-    return record.description || '';
+    return getPricingModelDescription(record, t);
   };
 
   // 渲染标签
@@ -160,7 +162,13 @@ const PricingCardView = ({
         -
       </Tag>
     );
-    if (record.quota_type === 1) {
+    if (isDurationPricingModel(record)) {
+      billingTag = (
+        <Tag key='billing' shape='circle' color='amber' size='small'>
+          {t('按秒计费')}
+        </Tag>
+      );
+    } else if (record.quota_type === 1) {
       billingTag = (
         <Tag key='billing' shape='circle' color='teal' size='small'>
           {t('按次计费')}
@@ -269,7 +277,12 @@ const PricingCardView = ({
                       </h3>
                       <div className='flex flex-col gap-1 text-xs mt-1'>
                         {priceData.isDynamicPricing ? (
-                          formatDynamicPriceSummary(priceData.billingExpr, t, priceData.usedGroupRatio)
+                          formatDynamicPriceSummary(
+                            priceData.billingExpr,
+                            t,
+                            priceData.usedGroupRatio,
+                            model.model_name,
+                          )
                         ) : (
                           formatPriceInfo(priceData, t, siteDisplayType)
                         )}

@@ -24,13 +24,16 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CopyButton } from '@/components/copy-button'
+import { QUOTA_PER_DOLLAR } from '../constants'
 import type { UserWalletData } from '../types'
 
 interface AffiliateRewardsCardProps {
   user: UserWalletData | null
   affiliateLink: string
   onTransfer: () => void
+  onTransferAll: () => void
   complianceConfirmed?: boolean
+  transferring?: boolean
   loading?: boolean
 }
 
@@ -38,7 +41,9 @@ export function AffiliateRewardsCard({
   user,
   affiliateLink,
   onTransfer,
+  onTransferAll,
   complianceConfirmed = true,
+  transferring,
   loading,
 }: AffiliateRewardsCardProps) {
   const { t } = useTranslation()
@@ -58,6 +63,7 @@ export function AffiliateRewardsCard({
   }
 
   const hasRewards = (user?.aff_quota ?? 0) > 0
+  const canTransfer = (user?.aff_quota ?? 0) >= QUOTA_PER_DOLLAR
 
   return (
     <Card className='bg-muted/20 py-0'>
@@ -110,14 +116,25 @@ export function AffiliateRewardsCard({
             aria-label={t('Copy referral link')}
           />
           {hasRewards && (
-            <Button
-              onClick={onTransfer}
-              disabled={!complianceConfirmed}
-              className='h-9 shrink-0 px-3'
-              size='sm'
-            >
-              {t('Transfer to Balance')}
-            </Button>
+            <>
+              <Button
+                onClick={onTransferAll}
+                disabled={!complianceConfirmed || !canTransfer || transferring}
+                className='h-9 shrink-0 px-3'
+                size='sm'
+              >
+                {t('Transfer All')}
+              </Button>
+              <Button
+                onClick={onTransfer}
+                disabled={!complianceConfirmed || !canTransfer || transferring}
+                className='h-9 shrink-0 px-3'
+                size='sm'
+                variant='outline'
+              >
+                {t('Custom')}
+              </Button>
+            </>
           )}
         </div>
         {!complianceConfirmed ? (

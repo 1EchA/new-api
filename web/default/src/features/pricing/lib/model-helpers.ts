@@ -52,3 +52,14 @@ export function replaceModelInPath(path: string, modelName: string): string {
 export function isTokenBasedModel(model: PricingModel): boolean {
   return model.quota_type === QUOTA_TYPE_VALUES.TOKEN
 }
+
+/**
+ * Check if model uses duration-based dynamic pricing, e.g. billed per second.
+ */
+export function isDurationPricingModel(model: PricingModel): boolean {
+  return (
+    model.billing_mode === 'tiered_expr' &&
+    typeof model.billing_expr === 'string' &&
+    model.billing_expr.includes('param("duration")')
+  )
+}

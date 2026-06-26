@@ -57,6 +57,7 @@ import {
   getDynamicPriceEntries,
   getDynamicPricingSummary,
   getDynamicPricingTiers,
+  getEffectiveRequestDurationPricingSummary,
   isDynamicPricingModel,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
@@ -271,12 +272,46 @@ function ModelHeader(props: { model: PricingModel }) {
   const vendorIcon = model.vendor_icon
     ? getLobeIcon(model.vendor_icon, 20)
     : null
-  const description = model.description || model.vendor_description || null
+  const normalizedModelName = (model.model_name || '').trim().toLowerCase()
+  const isFixedGrokWrapper =
+    /^grok-video(?:-1\.5-preview)?-(10|15)s$/.test(normalizedModelName)
+  const fixedGrokDuration = normalizedModelName.match(
+    /^grok-video(?:-1\.5-preview)?-(10|15)s$/
+  )?.[1]
+  const description =
+    normalizedModelName === 'grok-video-10s' ||
+    normalizedModelName === 'grok-video-15s'
+      ? `Fixed-duration wrapper for Grok Imagine Video. Text-to-video and image-to-video. Billed per request. Duration is locked to ${fixedGrokDuration}s.`
+      : normalizedModelName === 'grok-video-1.5-preview-10s' ||
+          normalizedModelName === 'grok-video-1.5-preview-15s'
+        ? `Fixed-duration wrapper for Grok Imagine Video 1.5 Preview. Image-to-video only. You must provide one starting image. Billed per request. Duration is locked to ${fixedGrokDuration}s.`
+        : normalizedModelName === 'grok-imagine-video'
+      ? 'Text-to-video and image-to-video. Supports multi-image references. Maximum 15 seconds.'
+      : normalizedModelName === 'grok-imagine-video-1.5-preview'
+        ? 'Image-to-video only. You must provide one starting image. Prompt-only text-to-video is not supported. Maximum 15 seconds.'
+        : model.description || model.vendor_description || null
   const tags = parseTags(model.tags)
+  const requestDurationSummary = getEffectiveRequestDurationPricingSummary(model, {
+    tokenUnit: 'M',
+    showRechargePrice: false,
+    priceRate: 1,
+    usdExchangeRate: 1,
+    groupRatioMultiplier: 1,
+  })
   const isSpecialExpression =
     model.billing_mode === 'tiered_expr' &&
     Boolean(model.billing_expr) &&
     getDynamicPricingTiers(model).length === 0
+  const pricingModeLabel =
+    model.quota_type === QUOTA_TYPE_VALUES.TOKEN
+      ? t('Token-based')
+      : isFixedGrokWrapper
+        ? t('Per Request')
+      : requestDurationSummary && requestDurationSummary.length > 0
+        ? 'Per Second'
+        : model.billing_mode === 'tiered_expr' && model.billing_expr
+          ? t('Dynamic Pricing')
+          : t('Per Request')
 
   return (
     <header className='pb-4'>
@@ -299,11 +334,7 @@ function ModelHeader(props: { model: PricingModel }) {
           <span className='text-muted-foreground'>{model.vendor_name}</span>
         )}
         <span className='text-muted-foreground/30'>·</span>
-        <span className='text-muted-foreground/70'>
-          {model.quota_type === QUOTA_TYPE_VALUES.TOKEN
-            ? t('Token-based')
-            : t('Per Request')}
-        </span>
+        <span className='text-muted-foreground/70'>{pricingModeLabel}</span>
         {model.billing_mode === 'tiered_expr' && model.billing_expr && (
           <>
             <span className='text-muted-foreground/30'>·</span>
@@ -346,18 +377,36 @@ function PriceSection(props: {
   usdExchangeRate: number
   tokenUnit: TokenUnit
   showRechargePrice: boolean
+  selectedGroup?: string
+  groupRatio: Record<string, number>
 }) {
   const { t } = useTranslation()
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
-  const baseGroupKey = '_base'
-  const baseGroupRatioMap = { [baseGroupKey]: 1 }
+  const selectedGroupKey = props.selectedGroup ?? '_base'
+  const selectedGroupRatioMap = props.selectedGroup
+    ? props.groupRatio
+    : { [selectedGroupKey]: 1 }
+  const selectedGroupRatio =
+    props.selectedGroup && props.selectedGroup in props.groupRatio
+      ? props.groupRatio[props.selectedGroup]
+      : 1
+  const sectionTitle = props.selectedGroup
+    ? t('Selected Group Price')
+    : t('Base Price')
   const dynamicSummary = getDynamicPricingSummary(props.model, {
     tokenUnit: props.tokenUnit,
     showRechargePrice: props.showRechargePrice,
     priceRate: props.priceRate,
     usdExchangeRate: props.usdExchangeRate,
-    groupRatioMultiplier: 1,
+    groupRatioMultiplier: selectedGroupRatio,
+  })
+  const requestDurationSummary = getEffectiveRequestDurationPricingSummary(props.model, {
+    tokenUnit: props.tokenUnit,
+    showRechargePrice: props.showRechargePrice,
+    priceRate: props.priceRate,
+    usdExchangeRate: props.usdExchangeRate,
+    groupRatioMultiplier: selectedGroupRatio,
   })
 
   const primaryPriceTypes: { label: string; type: PriceType }[] = [
@@ -400,9 +449,26 @@ function PriceSection(props: {
 
   if (dynamicSummary) {
     if (dynamicSummary.isSpecialExpression) {
+      if (requestDurationSummary && requestDurationSummary.length > 0) {
+        return (
+          <section>
+            <SectionTitle>{sectionTitle}</SectionTitle>
+            <div className='grid grid-cols-1 gap-2'>
+              {requestDurationSummary.map((entry) => (
+                <div key={entry.label} className='rounded-lg border p-3'>
+                  <div className='text-muted-foreground text-xs font-medium'>
+                    {entry.label}
+                  </div>
+                  <div className='mt-1 font-mono text-sm'>{entry.formula}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )
+      }
       return (
         <section>
-          <SectionTitle>{t('Base Price')}</SectionTitle>
+          <SectionTitle>{sectionTitle}</SectionTitle>
           <div className='rounded-lg border border-amber-200/70 bg-amber-50/70 p-3 dark:border-amber-500/20 dark:bg-amber-500/10'>
             <div className='text-sm font-medium text-amber-800 dark:text-amber-200'>
               {t('Special billing expression')}
@@ -425,7 +491,7 @@ function PriceSection(props: {
 
     return (
       <section>
-        <SectionTitle>{t('Base Price')}</SectionTitle>
+        <SectionTitle>{sectionTitle}</SectionTitle>
         {dynamicSummary.primaryEntries.length > 0 ? (
           <div className='grid grid-cols-2 gap-2'>
             {dynamicSummary.primaryEntries.map((entry) => (
@@ -479,7 +545,7 @@ function PriceSection(props: {
   if (!isTokenBased) {
     return (
       <section>
-        <SectionTitle>{t('Base Price')}</SectionTitle>
+        <SectionTitle>{sectionTitle}</SectionTitle>
         <div className='flex items-baseline justify-between'>
           <span className='text-muted-foreground text-sm'>
             {t('Per request')}
@@ -487,11 +553,11 @@ function PriceSection(props: {
           <span className='text-foreground font-mono text-sm font-semibold tabular-nums'>
             {formatFixedPrice(
               props.model,
-              baseGroupKey,
+              selectedGroupKey,
               props.showRechargePrice,
               props.priceRate,
               props.usdExchangeRate,
-              baseGroupRatioMap
+              selectedGroupRatioMap
             )}
           </span>
         </div>
@@ -504,13 +570,13 @@ function PriceSection(props: {
     <>
       {formatGroupPrice(
         props.model,
-        baseGroupKey,
+        selectedGroupKey,
         type,
         props.tokenUnit,
         props.showRechargePrice,
         props.priceRate,
         props.usdExchangeRate,
-        baseGroupRatioMap
+        selectedGroupRatioMap
       )}
       <span className='text-muted-foreground/40 ml-1 text-xs font-normal'>
         / {tokenUnitLabel}
@@ -520,7 +586,7 @@ function PriceSection(props: {
 
   return (
     <section>
-      <SectionTitle>{t('Base Price')}</SectionTitle>
+      <SectionTitle>{sectionTitle}</SectionTitle>
       <div className='grid grid-cols-2 gap-2'>
         {primaryPriceTypes.map((item) => (
           <div key={item.type} className='bg-muted/20 rounded-lg border p-3'>
@@ -905,6 +971,7 @@ export interface ModelDetailsContentProps {
   usdExchangeRate: number
   tokenUnit: TokenUnit
   showRechargePrice?: boolean
+  selectedGroup?: string
 }
 
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
@@ -915,6 +982,10 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const isDynamic =
     props.model.billing_mode === 'tiered_expr' &&
     Boolean(props.model.billing_expr)
+  const selectedGroupRatio =
+    props.selectedGroup && props.selectedGroup in props.groupRatio
+      ? props.groupRatio[props.selectedGroup]
+      : 1
 
   return (
     <div className='@container/details space-y-4'>
@@ -948,9 +1019,23 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
               usdExchangeRate={props.usdExchangeRate}
               tokenUnit={props.tokenUnit}
               showRechargePrice={showRechargePrice}
+              selectedGroup={props.selectedGroup}
+              groupRatio={props.groupRatio}
             />
             {isDynamic && (
-              <DynamicPricingBreakdown billingExpr={props.model.billing_expr} />
+              <DynamicPricingBreakdown
+                billingExpr={props.model.billing_expr}
+                durationEntries={getEffectiveRequestDurationPricingSummary(
+                  props.model,
+                  {
+                    tokenUnit: props.tokenUnit,
+                    showRechargePrice,
+                    priceRate: props.priceRate,
+                    usdExchangeRate: props.usdExchangeRate,
+                    groupRatioMultiplier: selectedGroupRatio,
+                  }
+                )}
+              />
             )}
             <GroupPricingSection
               model={props.model}

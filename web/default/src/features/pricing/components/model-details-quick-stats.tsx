@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   CalendarClock,
+  Clapperboard,
   FileText,
   Layers,
   Maximize2,
@@ -66,6 +67,16 @@ function buildStats(
       label: t('Max output'),
       value: formatTokenCount(metadata.max_output_tokens),
       hint: t('Maximum tokens per response'),
+    })
+  }
+
+  if (metadata.duration_range) {
+    stats.push({
+      key: 'duration',
+      icon: Clapperboard,
+      label: t('Duration'),
+      value: metadata.duration_range,
+      hint: t('Allowed generation length'),
     })
   }
 

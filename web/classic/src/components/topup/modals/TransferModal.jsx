@@ -18,7 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React from 'react';
-import { Modal, Typography, Input, InputNumber } from '@douyinfe/semi-ui';
+import {
+  Modal,
+  Typography,
+  Input,
+  InputNumber,
+  Button,
+  Space,
+} from '@douyinfe/semi-ui';
 import { CreditCard } from 'lucide-react';
 
 const TransferModal = ({
@@ -31,7 +38,10 @@ const TransferModal = ({
   getQuotaPerUnit,
   transferAmount,
   setTransferAmount,
+  handleTransferAll,
 }) => {
+  const availableQuota = Number(userState?.user?.aff_quota || 0);
+
   return (
     <Modal
       title={
@@ -43,6 +53,7 @@ const TransferModal = ({
       visible={openTransfer}
       onOk={transfer}
       onCancel={handleTransferCancel}
+      okText={t('确认')}
       maskClosable={false}
       centered
     >
@@ -63,11 +74,32 @@ const TransferModal = ({
           </Typography.Text>
           <InputNumber
             min={getQuotaPerUnit()}
-            max={userState?.user?.aff_quota || 0}
+            max={availableQuota}
             value={transferAmount}
             onChange={(value) => setTransferAmount(value)}
             className='w-full !rounded-lg'
           />
+        </div>
+        <div>
+          <Typography.Text type='tertiary' className='block mb-2'>
+            {t('快速选择')}
+          </Typography.Text>
+          <Space spacing={8} wrap>
+            <Button
+              theme='light'
+              onClick={() => setTransferAmount(getQuotaPerUnit())}
+            >
+              {t('最低')}
+            </Button>
+            <Button
+              theme='solid'
+              type='primary'
+              disabled={availableQuota <= 0}
+              onClick={handleTransferAll}
+            >
+              {t('全部')}
+            </Button>
+          </Space>
         </div>
       </div>
     </Modal>

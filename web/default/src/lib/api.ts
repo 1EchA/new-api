@@ -31,6 +31,43 @@ declare module 'axios' {
 
 export type ApiRequestConfig = AxiosRequestConfig
 
+function extractApiErrorMessage(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null
+
+  const data = payload as {
+    message?: unknown
+    msg?: unknown
+    error?: {
+      message?: unknown
+      type?: unknown
+      code?: unknown
+    }
+  }
+
+  const directMessage =
+    typeof data.message === 'string'
+      ? data.message
+      : typeof data.msg === 'string'
+        ? data.msg
+        : null
+
+  if (directMessage && directMessage.trim()) return directMessage
+
+  const nestedMessage =
+    typeof data.error?.message === 'string' ? data.error.message : null
+
+  if (nestedMessage && nestedMessage.trim()) return nestedMessage
+
+  const nestedCode = typeof data.error?.code === 'string' ? data.error.code : null
+  const nestedType = typeof data.error?.type === 'string' ? data.error.type : null
+
+  if (nestedCode && nestedType) return `${nestedMessage || nestedType} (${nestedCode})`
+  if (nestedCode) return nestedCode
+  if (nestedType) return nestedType
+
+  return null
+}
+
 // ============================================================================
 // Axios Instance Configuration
 // ============================================================================
@@ -90,7 +127,7 @@ api.interceptors.response.use(
     ) {
       if (!response.data.success) {
         // Show error toast for business failures
-        const msg = response.data.message || t('Request failed')
+        const msg = extractApiErrorMessage(response.data) || t('Request failed')
         toast.error(msg)
       }
     }
@@ -99,21 +136,28 @@ api.interceptors.response.use(
   (error) => {
     const skip = error?.config?.skipErrorHandler
     const status = error?.response?.status
+    const responseMessage = extractApiErrorMessage(error?.response?.data)
 
     if (status === 401) {
-      try {
-        useAuthStore.getState().auth.reset()
-      } catch {
-        /* empty */
-      }
+      if (responseMessage) {
+        if (!skip) {
+          toast.error(responseMessage)
+        }
+      } else {
+        try {
+          useAuthStore.getState().auth.reset()
+        } catch {
+          /* empty */
+        }
 
-      if (!skip) {
-        toast.error(t('Session expired!'))
+        if (!skip) {
+          toast.error(t('Session expired!'))
+        }
       }
     } else if (!skip) {
       // Other errors: show error message from response or default
       const msg =
-        error?.response?.data?.message || error?.message || t('Request failed')
+        responseMessage || error?.message || t('Request failed')
       toast.error(msg)
     }
     return Promise.reject(error)

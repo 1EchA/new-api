@@ -20,6 +20,19 @@ func GetCheckinStatus(c *gin.Context) {
 		return
 	}
 	userId := c.GetInt("id")
+	userGroup, err := model.GetUserGroup(userId, true)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
+	if !operation_setting.IsCheckinGroupAllowed(userGroup) {
+		common.ApiErrorMsg(c, "当前分组不可签到")
+		return
+	}
+
 	// 获取月份参数，默认为当前月份
 	month := c.DefaultQuery("month", time.Now().Format("2006-01"))
 
@@ -35,10 +48,11 @@ func GetCheckinStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"enabled":   setting.Enabled,
-			"min_quota": setting.MinQuota,
-			"max_quota": setting.MaxQuota,
-			"stats":     stats,
+			"enabled":        setting.Enabled,
+			"min_quota":      setting.MinQuota,
+			"max_quota":      setting.MaxQuota,
+			"allowed_groups": operation_setting.GetCheckinAllowedGroups(),
+			"stats":          stats,
 		},
 	})
 }
@@ -52,6 +66,18 @@ func DoCheckin(c *gin.Context) {
 	}
 
 	userId := c.GetInt("id")
+	userGroup, err := model.GetUserGroup(userId, true)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
+	if !operation_setting.IsCheckinGroupAllowed(userGroup) {
+		common.ApiErrorMsg(c, "当前分组不可签到")
+		return
+	}
 
 	checkin, err := model.UserCheckin(userId)
 	if err != nil {

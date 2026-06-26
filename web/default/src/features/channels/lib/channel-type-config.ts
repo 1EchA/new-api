@@ -134,6 +134,19 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
       baseUrl: 'Default: https://api.replicate.com',
     },
   },
+  58: {
+    id: 58,
+    name: CHANNEL_TYPES[58],
+    icon: 'openai',
+    defaultBaseUrl: 'https://api.aiyxgaw.com',
+    hints: {
+      key: 'Omni upstream API key',
+      baseUrl: 'Default: https://api.aiyxgaw.com',
+      models: 'omni_flash-10s',
+      other:
+        'Query host goes in other_settings.task_query_base_url, e.g. https://video.aiyxgaw.com',
+    },
+  },
 }
 
 /**

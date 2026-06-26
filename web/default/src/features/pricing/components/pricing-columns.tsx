@@ -30,12 +30,14 @@ import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, StatusBadgeList } from '@/components/status-badge'
 import { DEFAULT_TOKEN_UNIT, QUOTA_TYPE_VALUES } from '../constants'
 import {
-  getDynamicDisplayGroupRatio,
   getDynamicPricingSummary,
+  getEffectiveRequestDurationPricingSummary,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
 import { isTokenBasedModel } from '../lib/model-helpers'
 import {
+  formatFixedPrice,
+  formatGroupPrice,
   formatPrice,
   formatRequestPrice,
   stripTrailingZeros,
@@ -51,6 +53,8 @@ export interface PricingColumnsOptions {
   priceRate?: number
   usdExchangeRate?: number
   showRechargePrice?: boolean
+  selectedGroup?: string
+  groupRatios?: Record<string, number>
 }
 
 function renderLimitedTags(
@@ -92,9 +96,13 @@ export function usePricingColumns(
     priceRate = 1,
     usdExchangeRate = 1,
     showRechargePrice = false,
+    selectedGroup,
+    groupRatios = {},
   } = options
 
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
+  const selectedGroupRatio =
+    selectedGroup && selectedGroup in groupRatios ? groupRatios[selectedGroup] : 1
 
   return [
     // Model column
@@ -128,10 +136,25 @@ export function usePricingColumns(
       meta: { label: t('Type') },
       header: t('Type'),
       cell: ({ row }) => {
-        const isTokenBased = row.original.quota_type === QUOTA_TYPE_VALUES.TOKEN
+        const model = row.original
+        const isTokenBased = model.quota_type === QUOTA_TYPE_VALUES.TOKEN
+        const requestDurationSummary = getEffectiveRequestDurationPricingSummary(model, {
+          tokenUnit,
+          showRechargePrice,
+          priceRate,
+          usdExchangeRate,
+          groupRatioMultiplier: selectedGroupRatio,
+        })
+        const label = isTokenBased
+          ? t('Token')
+          : requestDurationSummary && requestDurationSummary.length > 0
+            ? 'Per Second'
+            : model.billing_mode === 'tiered_expr' && model.billing_expr
+              ? t('Dynamic Pricing')
+              : t('Request')
         return (
           <StatusBadge
-            label={isTokenBased ? t('Token') : t('Request')}
+            label={label}
             variant={isTokenBased ? 'info' : 'neutral'}
             copyable={false}
           />
@@ -155,11 +178,33 @@ export function usePricingColumns(
           showRechargePrice,
           priceRate,
           usdExchangeRate,
-          groupRatioMultiplier: getDynamicDisplayGroupRatio(model),
+          groupRatioMultiplier: selectedGroupRatio,
+        })
+        const requestDurationSummary = getEffectiveRequestDurationPricingSummary(model, {
+          tokenUnit,
+          showRechargePrice,
+          priceRate,
+          usdExchangeRate,
+          groupRatioMultiplier: selectedGroupRatio,
         })
 
         if (dynamicSummary) {
           if (dynamicSummary.isSpecialExpression) {
+            if (requestDurationSummary && requestDurationSummary.length > 0) {
+              return (
+                <div className='min-w-[220px]'>
+                  <div className='font-mono text-sm tabular-nums'>
+                    {requestDurationSummary
+                      .slice(0, 2)
+                      .map((entry) => `${entry.label}: ${entry.formula}`)
+                      .join(' / ')}
+                  </div>
+                  <div className='text-muted-foreground/50 text-[10px]'>
+                    Duration pricing
+                  </div>
+                </div>
+              )
+            }
             return (
               <div className='max-w-[320px] min-w-[200px]'>
                 <div className='text-xs font-medium text-amber-700 dark:text-amber-300'>
@@ -211,24 +256,46 @@ export function usePricingColumns(
 
         if (isTokenBased) {
           const inputPrice = stripTrailingZeros(
-            formatPrice(
-              model,
-              'input',
-              tokenUnit,
-              showRechargePrice,
-              priceRate,
-              usdExchangeRate
-            )
+            selectedGroup
+              ? formatGroupPrice(
+                  model,
+                  selectedGroup,
+                  'input',
+                  tokenUnit,
+                  showRechargePrice,
+                  priceRate,
+                  usdExchangeRate,
+                  groupRatios
+                )
+              : formatPrice(
+                  model,
+                  'input',
+                  tokenUnit,
+                  showRechargePrice,
+                  priceRate,
+                  usdExchangeRate
+                )
           )
           const outputPrice = stripTrailingZeros(
-            formatPrice(
-              model,
-              'output',
-              tokenUnit,
-              showRechargePrice,
-              priceRate,
-              usdExchangeRate
-            )
+            selectedGroup
+              ? formatGroupPrice(
+                  model,
+                  selectedGroup,
+                  'output',
+                  tokenUnit,
+                  showRechargePrice,
+                  priceRate,
+                  usdExchangeRate,
+                  groupRatios
+                )
+              : formatPrice(
+                  model,
+                  'output',
+                  tokenUnit,
+                  showRechargePrice,
+                  priceRate,
+                  usdExchangeRate
+                )
           )
 
           return (
@@ -246,12 +313,21 @@ export function usePricingColumns(
         }
 
         const price = stripTrailingZeros(
-          formatRequestPrice(
-            model,
-            showRechargePrice,
-            priceRate,
-            usdExchangeRate
-          )
+          selectedGroup
+            ? formatFixedPrice(
+                model,
+                selectedGroup,
+                showRechargePrice,
+                priceRate,
+                usdExchangeRate,
+                groupRatios
+              )
+            : formatRequestPrice(
+                model,
+                showRechargePrice,
+                priceRate,
+                usdExchangeRate
+              )
         )
 
         return (
@@ -279,7 +355,7 @@ export function usePricingColumns(
           showRechargePrice,
           priceRate,
           usdExchangeRate,
-          groupRatioMultiplier: getDynamicDisplayGroupRatio(model),
+          groupRatioMultiplier: selectedGroupRatio,
         })
 
         if (dynamicSummary) {
@@ -317,14 +393,25 @@ export function usePricingColumns(
         }
 
         const cachedPrice = stripTrailingZeros(
-          formatPrice(
-            model,
-            'cache',
-            tokenUnit,
-            showRechargePrice,
-            priceRate,
-            usdExchangeRate
-          )
+          selectedGroup
+            ? formatGroupPrice(
+                model,
+                selectedGroup,
+                'cache',
+                tokenUnit,
+                showRechargePrice,
+                priceRate,
+                usdExchangeRate,
+                groupRatios
+              )
+            : formatPrice(
+                model,
+                'cache',
+                tokenUnit,
+                showRechargePrice,
+                priceRate,
+                usdExchangeRate
+              )
         )
 
         return (

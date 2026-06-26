@@ -30,7 +30,7 @@ import { TransferDialog } from './components/dialogs/transfer-dialog'
 import { RechargeFormCard } from './components/recharge-form-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletStatsCard } from './components/wallet-stats-card'
-import { DEFAULT_DISCOUNT_RATE } from './constants'
+import { DEFAULT_DISCOUNT_RATE, QUOTA_PER_DOLLAR } from './constants'
 import {
   useTopupInfo,
   usePayment,
@@ -216,6 +216,12 @@ export function Wallet(props: WalletProps) {
     return success
   }
 
+  const handleTransferAll = async () => {
+    const availableQuota = user?.aff_quota ?? 0
+    if (availableQuota < QUOTA_PER_DOLLAR) return false
+    return handleTransfer(availableQuota)
+  }
+
   // Handle Creem product selection
   const handleCreemProductSelect = (product: CreemProduct) => {
     setSelectedCreemProduct(product)
@@ -318,9 +324,11 @@ export function Wallet(props: WalletProps) {
               user={user}
               affiliateLink={affiliateLink}
               onTransfer={() => setTransferDialogOpen(true)}
+              onTransferAll={handleTransferAll}
               complianceConfirmed={
                 topupInfo?.payment_compliance_confirmed !== false
               }
+              transferring={transferring}
               loading={affiliateLoading}
             />
           </div>

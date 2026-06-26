@@ -109,6 +109,7 @@ export function Pricing() {
   }, [clearFilters, clearSearch])
 
   const renderPricingContent = () => {
+    const selectedGroupForPricing = groupFilter !== 'all' ? groupFilter : undefined
     if (filteredModels.length === 0) {
       return (
         <EmptyState
@@ -128,6 +129,8 @@ export function Pricing() {
           usdExchangeRate={usdExchangeRate}
           tokenUnit={tokenUnit}
           showRechargePrice={showRechargePrice}
+          selectedGroup={selectedGroupForPricing}
+          groupRatios={groupRatio || {}}
         />
       )
     }
@@ -139,6 +142,8 @@ export function Pricing() {
         usdExchangeRate={usdExchangeRate}
         tokenUnit={tokenUnit}
         showRechargePrice={showRechargePrice}
+        selectedGroup={selectedGroupForPricing}
+        groupRatios={groupRatio || {}}
         onModelClick={handleModelClick}
       />
     )
@@ -279,6 +284,7 @@ export function Pricing() {
               usdExchangeRate={usdExchangeRate ?? 1}
               tokenUnit={tokenUnit}
               showRechargePrice={showRechargePrice}
+              selectedGroup={groupFilter !== 'all' ? groupFilter : undefined}
             />
           )}
         </PageTransition>

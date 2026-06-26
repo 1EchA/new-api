@@ -45,6 +45,7 @@ const schema = z.object({
   enabled: z.boolean(),
   minQuota: z.coerce.number().int().min(0),
   maxQuota: z.coerce.number().int().min(0),
+  allowedGroupsText: z.string(),
 })
 
 type Values = z.infer<typeof schema>
@@ -56,6 +57,7 @@ export function CheckinSettingsSection({
     enabled: boolean
     minQuota: number
     maxQuota: number
+    allowedGroups: string[]
   }
 }) {
   const { t } = useTranslation()
@@ -67,6 +69,7 @@ export function CheckinSettingsSection({
       enabled: defaultValues.enabled,
       minQuota: defaultValues.minQuota,
       maxQuota: defaultValues.maxQuota,
+      allowedGroupsText: defaultValues.allowedGroups.join(','),
     },
   })
 
@@ -94,6 +97,20 @@ export function CheckinSettingsSection({
       updates.push({
         key: 'checkin_setting.max_quota',
         value: String(values.maxQuota),
+      })
+    }
+
+    const allowedGroups = values.allowedGroupsText
+      .split(',')
+      .map((group) => group.trim())
+      .filter(Boolean)
+    if (
+      JSON.stringify(allowedGroups) !==
+      JSON.stringify(defaultValues.allowedGroups)
+    ) {
+      updates.push({
+        key: 'checkin_setting.allowed_groups',
+        value: JSON.stringify(allowedGroups),
       })
     }
 
@@ -189,6 +206,27 @@ export function CheckinSettingsSection({
                 )}
               />
             </div>
+          )}
+
+          {enabled && (
+            <FormField
+              control={form.control}
+              name='allowedGroupsText'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Allowed check-in groups')}</FormLabel>
+                  <FormControl>
+                    <Input placeholder='vip1,vip2' {...field} />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'Comma-separated user groups allowed to check in. Leave empty to disable check-in for all groups.'
+                    )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           )}
         </SettingsForm>
       </Form>

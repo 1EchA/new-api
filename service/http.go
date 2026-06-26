@@ -41,6 +41,35 @@ func ShouldCopyUpstreamHeader(c *gin.Context, k string, v []string) bool {
 	return true
 }
 
+func ShouldCopyMediaProxyHeader(c *gin.Context, k string, v []string) bool {
+	if !ShouldCopyUpstreamHeader(c, k, v) {
+		return false
+	}
+
+	name := strings.ToLower(strings.TrimSpace(k))
+	if strings.HasPrefix(name, "cf-") {
+		return false
+	}
+
+	switch name {
+	case "set-cookie",
+		"server",
+		"server-timing",
+		"alt-svc",
+		"report-to",
+		"nel",
+		"via",
+		"x-cache",
+		"x-cache-hits",
+		"x-served-by",
+		"x-amz-cf-id",
+		"x-amz-cf-pop":
+		return false
+	default:
+		return true
+	}
+}
+
 func IOCopyBytesGracefully(c *gin.Context, src *http.Response, data []byte) {
 	if c.Writer == nil {
 		return

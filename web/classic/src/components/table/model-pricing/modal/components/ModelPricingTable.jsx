@@ -20,7 +20,12 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Avatar, Typography, Table, Tag } from '@douyinfe/semi-ui';
 import { IconCoinMoneyStroked } from '@douyinfe/semi-icons';
-import { calculateModelPrice, getModelPriceItems } from '../../../../../helpers';
+import {
+  calculateModelPrice,
+  getModelPriceItems,
+  formatDynamicPriceSummary,
+  isDurationPricingModel,
+} from '../../../../../helpers';
 
 const { Text } = Typography;
 
@@ -70,8 +75,11 @@ const ModelPricingTable = ({
         key: group,
         group: group,
         ratio: groupRatioValue,
+        priceData,
         billingType:
-          modelData?.billing_mode === 'tiered_expr'
+          isDurationPricingModel(modelData)
+            ? t('按秒计费')
+            : modelData?.billing_mode === 'tiered_expr'
             ? t('动态计费')
             : modelData?.quota_type === 0
               ? t('按量计费')
@@ -118,6 +126,7 @@ const ModelPricingTable = ({
         let color = 'white';
         if (text === t('按量计费')) color = 'violet';
         else if (text === t('按次计费')) color = 'teal';
+        else if (text === t('按秒计费')) color = 'amber';
         else if (text === t('动态计费')) color = 'amber';
         return (
           <Tag color={color} size='small' shape='circle'>
@@ -130,12 +139,17 @@ const ModelPricingTable = ({
     columns.push({
       title: siteDisplayType === 'TOKENS' ? t('计费摘要') : t('价格摘要'),
       dataIndex: 'priceItems',
-      render: (items) => {
+      render: (items, record) => {
         if (items.length === 1 && items[0].isDynamic) {
           return (
-            <Text type='tertiary' size='small'>
-              {t('见上方动态计费详情')}
-            </Text>
+            <div className='space-y-1 text-sm'>
+              {formatDynamicPriceSummary(
+                modelData?.billing_expr,
+                t,
+                record?.priceData?.usedGroupRatio ?? 1,
+                modelData?.model_name,
+              )}
+            </div>
           );
         }
         return (

@@ -744,7 +744,7 @@ const VIDEO_PARAMS: SupportedParameter[] = [
   {
     name: 'duration',
     type: 'integer',
-    range: '1 ~ 60',
+    range: '4 ~ 15',
     descriptionKey: 'Video length in seconds',
   },
   {

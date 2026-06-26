@@ -107,6 +107,26 @@ export function TransferDialog({
             <p className='text-muted-foreground text-xs'>
               {t('Minimum:')} {formatQuota(QUOTA_PER_DOLLAR)}
             </p>
+            <div className='flex flex-wrap gap-2'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={() => setAmount(QUOTA_PER_DOLLAR)}
+                disabled={transferring}
+              >
+                {t('Minimum')}
+              </Button>
+              <Button
+                type='button'
+                variant='secondary'
+                size='sm'
+                onClick={() => setAmount(availableQuota)}
+                disabled={transferring || availableQuota < QUOTA_PER_DOLLAR}
+              >
+                {t('Transfer All')}
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -118,7 +138,14 @@ export function TransferDialog({
           >
             {t('Cancel')}
           </Button>
-          <Button onClick={handleConfirm} disabled={transferring}>
+          <Button
+            onClick={handleConfirm}
+            disabled={
+              transferring ||
+              amount < QUOTA_PER_DOLLAR ||
+              amount > availableQuota
+            }
+          >
             {transferring && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
             {t('Transfer')}
           </Button>

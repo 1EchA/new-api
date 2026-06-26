@@ -23,6 +23,7 @@ import {
   QUOTA_TYPE_VALUES,
   ENDPOINT_TYPES,
 } from '../constants'
+import { isDurationPricingModel } from './model-helpers'
 import type { PricingModel } from '../types'
 
 // ----------------------------------------------------------------------------
@@ -82,7 +83,14 @@ export function filterByQuotaType(
     quotaType === QUOTA_TYPES.TOKEN
       ? QUOTA_TYPE_VALUES.TOKEN
       : QUOTA_TYPE_VALUES.REQUEST
-  return models.filter((m) => m.quota_type === targetType)
+  if (quotaType === QUOTA_TYPES.TOKEN) {
+    return models.filter(
+      (m) => m.quota_type === targetType && !isDurationPricingModel(m)
+    )
+  }
+  return models.filter(
+    (m) => m.quota_type === targetType || isDurationPricingModel(m)
+  )
 }
 
 /**
