@@ -4,6 +4,10 @@
 
 # New API
 
+> VibeLearning fork: this branch contains production customizations for
+> VibeLearning. See [VIBELEARNING.md](./VIBELEARNING.md) before deploying or
+> comparing with upstream.
+
 🍥 **Next-Generation LLM Gateway and AI Asset Management System**
 
 <p align="center">
