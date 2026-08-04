@@ -15,6 +15,9 @@ This document describes the fork scope only. It intentionally does not include
 production secrets, host addresses, database credentials, API keys, private
 tokens, or customer data.
 
+For the repeatable official-update procedure, conflict hot spots, and release
+checks, see [Upstream Merge Guide](./docs/UPSTREAM_MERGE.md).
+
 ## What This Fork Adds
 
 ### VibeLearning Console And Wallet
@@ -52,12 +55,27 @@ tokens, or customer data.
 - Adds Omni task adaptor support.
 - Adds Codex relay compatibility fixes used by the production gateway.
 - Adds request validation and HTTP service handling needed by these adapters.
+- Adds dedicated Seedance and per-request video task adaptors with provider
+  identifier and media URL redaction.
+- Normalizes the current self-managed Grok video pool contract while preserving
+  the public New API task interface.
+
+### Relay Reliability And Compatibility
+
+- Makes outbound request bodies independently replayable for transport and
+  channel retries.
+- Excludes channels already attempted by the same request and preserves the
+  original upstream error when no alternate channel remains.
+- Applies channel parameter overrides to Claude passthrough requests without
+  discarding unknown request fields.
 
 ### Frontend Pricing And Channel UI
 
 - Updates both classic and default web frontends for VibeLearning pricing data.
 - Adds provider/channel type labels used by the custom channel setup.
 - Adds dynamic price display components and helpers.
+- Keeps the authenticated user quota synchronized so wallet totals do not
+  remain stale after server-side changes.
 
 ## Important Operational Notes
 
