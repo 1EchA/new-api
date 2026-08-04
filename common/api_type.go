@@ -77,6 +77,10 @@ func ChannelType2APIType(channelType int) (int, bool) {
 		apiType = constant.APITypeCodex
 	case constant.ChannelTypeOmni:
 		apiType = constant.APITypeOpenAI
+	case constant.ChannelTypeSeedance:
+		apiType = constant.APITypeOpenAI
+	case constant.ChannelTypeWxArt:
+		apiType = constant.APITypeOpenAI
 	}
 	if apiType == -1 {
 		return constant.APITypeOpenAI, false

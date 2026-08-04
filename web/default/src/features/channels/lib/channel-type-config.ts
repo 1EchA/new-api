@@ -147,6 +147,29 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
         'Query host goes in other_settings.task_query_base_url, e.g. https://video.aiyxgaw.com',
     },
   },
+  59: {
+    id: 59,
+    name: CHANNEL_TYPES[59],
+    icon: 'doubao',
+    defaultBaseUrl: 'https://hub.nocannobb.com',
+    hints: {
+      key: 'Seedance upstream API key',
+      baseUrl: 'Default: https://hub.nocannobb.com',
+      models: 'seedance-2.0',
+    },
+  },
+  60: {
+    id: 60,
+    name: CHANNEL_TYPES[60],
+    icon: 'openai',
+    defaultBaseUrl: 'https://wxart.space',
+    hints: {
+      key: 'WxArt upstream API key',
+      baseUrl: 'Default: https://wxart.space',
+      models:
+        'grok-imagine-video-1.5-preview-t,grok-video-3-t,omni-flash-t,veo3.1-t,veo3.1-fast-t,veo3.1-pre-t',
+    },
+  },
 }
 
 /**

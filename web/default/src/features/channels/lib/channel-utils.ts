@@ -102,6 +102,8 @@ export function getChannelTypeIcon(type: number): string {
     54: 'Doubao', // DoubaoVideo
     56: 'Replicate', // Replicate
     58: 'OpenAI', // Omni
+    59: 'Doubao', // Seedance
+    60: 'OpenAI', // WxArt
 
     // Tools & Platforms
     37: 'Dify', // Dify

@@ -2,6 +2,7 @@ package omni
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -65,6 +66,54 @@ type TaskAdaptor struct {
 	apiKey        string
 	baseURL       string
 	taskQueryBase string
+}
+
+func buildOmniDebugPayload(originalBody []byte, forwardedBody []byte) json.RawMessage {
+	debugPayload := map[string]any{
+		"request": map[string]any{},
+	}
+
+	if gjson.GetBytes(originalBody, "video").Exists() {
+		debugPayload["request"].(map[string]any)["input_video"] = gjson.GetBytes(originalBody, "video").Value()
+	}
+	if gjson.GetBytes(originalBody, "image_url").Exists() {
+		debugPayload["request"].(map[string]any)["input_image_url"] = gjson.GetBytes(originalBody, "image_url").Value()
+	}
+	if gjson.GetBytes(originalBody, "image").Exists() {
+		debugPayload["request"].(map[string]any)["input_image_alias"] = gjson.GetBytes(originalBody, "image").Value()
+	}
+	if gjson.GetBytes(originalBody, "images").Exists() {
+		debugPayload["request"].(map[string]any)["input_images_alias"] = gjson.GetBytes(originalBody, "images").Value()
+	}
+
+	forwarded := map[string]any{}
+	if gjson.GetBytes(forwardedBody, "video").Exists() {
+		forwarded["video"] = gjson.GetBytes(forwardedBody, "video").Value()
+	}
+	if gjson.GetBytes(forwardedBody, "image_url").Exists() {
+		forwarded["image_url"] = gjson.GetBytes(forwardedBody, "image_url").Value()
+	}
+	if gjson.GetBytes(forwardedBody, "model").Exists() {
+		forwarded["model"] = gjson.GetBytes(forwardedBody, "model").Value()
+	}
+	if gjson.GetBytes(forwardedBody, "duration").Exists() {
+		forwarded["duration"] = gjson.GetBytes(forwardedBody, "duration").Value()
+	}
+	if gjson.GetBytes(forwardedBody, "size").Exists() {
+		forwarded["size"] = gjson.GetBytes(forwardedBody, "size").Value()
+	}
+	if gjson.GetBytes(forwardedBody, "aspect_ratio").Exists() {
+		forwarded["aspect_ratio"] = gjson.GetBytes(forwardedBody, "aspect_ratio").Value()
+	}
+	if len(forwarded) > 0 {
+		debugPayload["forwarded"] = forwarded
+	}
+
+	b, err := common.Marshal(debugPayload)
+	if err != nil {
+		return nil
+	}
+	return json.RawMessage(b)
 }
 
 func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
@@ -136,6 +185,10 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		}
 	}
 
+	if debugPayload := buildOmniDebugPayload(cachedBody, body); len(debugPayload) > 0 {
+		common.SetContextKey(c, "omni_debug_payload", debugPayload)
+	}
+
 	return bytes.NewReader(body), nil
 }
 
@@ -195,6 +248,14 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 	publicBody, err := common.Marshal(submitResp)
 	if err != nil {
 		return "", nil, service.TaskErrorWrapper(err, "marshal_response_failed", http.StatusInternalServerError)
+	}
+
+	if debugValue, exists := common.GetContextKey(c, "omni_debug_payload"); exists {
+		if debugPayload, ok := debugValue.(json.RawMessage); ok && len(debugPayload) > 0 {
+			if taskDataWithDebug, err := sjson.SetRawBytes(responseBody, "debug.omni", []byte(debugPayload)); err == nil {
+				responseBody = taskDataWithDebug
+			}
+		}
 	}
 	c.Data(http.StatusOK, "application/json", publicBody)
 	return upstreamID, responseBody, nil
@@ -300,13 +361,13 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	}
 
 	resp := map[string]any{
-		"task_id":          task.TaskID,
-		"id":               task.TaskID,
-		"status":           status,
-		"progress":         progress,
-		"completed":        completed,
-		"failed":           failed,
-		"query_endpoint":   fmt.Sprintf("/v1/videos/%s", task.TaskID),
+		"task_id":        task.TaskID,
+		"id":             task.TaskID,
+		"status":         status,
+		"progress":       progress,
+		"completed":      completed,
+		"failed":         failed,
+		"query_endpoint": fmt.Sprintf("/v1/videos/%s", task.TaskID),
 	}
 	if completed {
 		resp["video_url"] = taskcommon.BuildProxyURL(task.TaskID)

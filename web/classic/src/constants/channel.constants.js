@@ -194,6 +194,16 @@ export const CHANNEL_OPTIONS = [
     color: 'green',
     label: 'Omni',
   },
+  {
+    value: 59,
+    color: 'orange',
+    label: 'Seedance',
+  },
+  {
+    value: 60,
+    color: 'blue',
+    label: 'WxArt',
+  },
 ];
 
 // Channel types that support upstream model list fetching in UI.

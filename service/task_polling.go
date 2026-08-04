@@ -19,6 +19,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 
 	"github.com/samber/lo"
+	"github.com/tidwall/sjson"
 )
 
 // TaskPollingAdaptor 定义轮询所需的最小适配器接口，避免 service -> relay 的循环依赖
@@ -393,6 +394,16 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	task.Data = redactVideoResponseBody(responseBody)
+	if ch != nil && ch.Type == constant.ChannelTypeSeedance {
+		task.Data = redactSeedanceResponseBody(responseBody)
+	}
+	if ch != nil && ch.Type == constant.ChannelTypeOmni {
+		if existing := task.Data; len(existing) > 0 {
+			if merged, err := sjson.SetRawBytes(existing, "debug.omni.last_query_response", redactVideoResponseBody(responseBody)); err == nil {
+				task.Data = merged
+			}
+		}
+	}
 
 	logger.LogDebug(ctx, "updateVideoSingleTask taskResult: %+v", taskResult)
 
@@ -499,6 +510,26 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	return nil
+}
+
+func redactSeedanceResponseBody(body []byte) []byte {
+	var payload map[string]any
+	if err := common.Unmarshal(body, &payload); err != nil {
+		return []byte(`{"status":"unknown"}`)
+	}
+	delete(payload, "task_id")
+	delete(payload, "billing")
+	if result, ok := payload["result"].(map[string]any); ok {
+		delete(result, "video_url")
+		if len(result) == 0 {
+			delete(payload, "result")
+		}
+	}
+	redacted, err := common.Marshal(payload)
+	if err != nil {
+		return []byte(`{"status":"unknown"}`)
+	}
+	return redacted
 }
 
 func redactVideoResponseBody(body []byte) []byte {
