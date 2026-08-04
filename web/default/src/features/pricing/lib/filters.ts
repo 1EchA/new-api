@@ -23,8 +23,12 @@ import {
   QUOTA_TYPE_VALUES,
   ENDPOINT_TYPES,
 } from '../constants'
-import { isDurationPricingModel } from './model-helpers'
 import type { PricingModel } from '../types'
+import {
+  getDynamicPricingTiers,
+  hasDynamicRequestPrices,
+} from './dynamic-price'
+import { isDurationPricingModel } from './model-helpers'
 
 // ----------------------------------------------------------------------------
 // Filter Utilities
@@ -85,11 +89,17 @@ export function filterByQuotaType(
       : QUOTA_TYPE_VALUES.REQUEST
   if (quotaType === QUOTA_TYPES.TOKEN) {
     return models.filter(
-      (m) => m.quota_type === targetType && !isDurationPricingModel(m)
+      (m) =>
+        m.quota_type === targetType &&
+        !isDurationPricingModel(m) &&
+        !hasDynamicRequestPrices(m)
     )
   }
   return models.filter(
-    (m) => m.quota_type === targetType || isDurationPricingModel(m)
+    (m) =>
+      m.quota_type === targetType ||
+      isDurationPricingModel(m) ||
+      hasDynamicRequestPrices(m)
   )
 }
 
@@ -110,6 +120,11 @@ export function filterByEndpointType(
  * Get model price for sorting
  */
 function getModelPrice(model: PricingModel): number {
+  const requestPrices = getDynamicPricingTiers(model)
+    .map((tier) => Number(tier.requestPrice))
+    .filter((price) => Number.isFinite(price) && price > 0)
+  if (requestPrices.length > 0) return Math.min(...requestPrices)
+
   return model.quota_type === 0 ? model.model_ratio : model.model_price || 0
 }
 

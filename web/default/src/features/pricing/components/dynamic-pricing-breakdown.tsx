@@ -48,7 +48,10 @@ import {
   type RequestRuleGroup,
   type TierCondition,
 } from '../lib/billing-expr'
-import type { RequestDurationPriceEntry } from '../lib/dynamic-price'
+import {
+  formatDynamicRequestPrice,
+  type RequestDurationPriceEntry,
+} from '../lib/dynamic-price'
 
 type DynamicPricingBreakdownProps = {
   billingExpr: string | null | undefined
@@ -66,6 +69,10 @@ type DynamicPricingBreakdownProps = {
    * call they are inspecting. Defaults to false (show all configured prices).
    */
   hideCacheColumns?: boolean
+  groupRatioMultiplier?: number
+  showRechargePrice?: boolean
+  priceRate?: number
+  usdExchangeRate?: number
 }
 
 const VAR_LABELS: Record<string, string> = {
@@ -160,6 +167,10 @@ export function DynamicPricingBreakdown({
   durationEntries,
   matchedTierLabel,
   hideCacheColumns = false,
+  groupRatioMultiplier = 1,
+  showRechargePrice = false,
+  priceRate = 1,
+  usdExchangeRate = 1,
 }: DynamicPricingBreakdownProps) {
   const { t } = useTranslation()
   const expr = billingExpr || ''
@@ -232,6 +243,16 @@ export function DynamicPricingBreakdown({
       (tier) => Number(tier[v.field as string as keyof ParsedTier] || 0) > 0
     )
   })
+  const hasRequestPrices = tiers.some(
+    (tier) => Number(tier.requestPrice || 0) > 0
+  )
+  const formatRequestPrice = (value: number) =>
+    formatDynamicRequestPrice(value, {
+      groupRatioMultiplier,
+      showRechargePrice,
+      priceRate,
+      usdExchangeRate,
+    })
 
   return (
     <section className='min-w-0 py-3 sm:py-4'>
@@ -301,6 +322,18 @@ export function DynamicPricingBreakdown({
                         </div>
                       </div>
                     )}
+                    {hasRequestPrices && (
+                      <div className='min-w-0'>
+                        <div className='text-muted-foreground truncate text-[10px] font-medium tracking-wider uppercase'>
+                          {t('Price')}
+                        </div>
+                        <div className='truncate font-mono text-sm font-semibold'>
+                          {Number(tier.requestPrice || 0) > 0
+                            ? formatRequestPrice(Number(tier.requestPrice))
+                            : '-'}
+                        </div>
+                      </div>
+                    )}
                     {visiblePriceFields.map((v) => {
                       const value = Number(
                         tier[v.field as string as keyof ParsedTier] || 0
@@ -333,6 +366,11 @@ export function DynamicPricingBreakdown({
                   {durationEntryMap.size > 0 && (
                     <TableHead className='text-muted-foreground py-2 text-right font-medium'>
                       {t('Price formula')}
+                    </TableHead>
+                  )}
+                  {hasRequestPrices && (
+                    <TableHead className='text-muted-foreground py-2 text-right font-medium'>
+                      {t('Price')}
                     </TableHead>
                   )}
                   {visiblePriceFields.map((v) => (
@@ -386,6 +424,17 @@ export function DynamicPricingBreakdown({
                       {durationEntryMap.size > 0 && (
                         <TableCell className='py-2.5 text-right align-top font-mono'>
                           {durationEntryMap.get(tier.label) || '-'}
+                        </TableCell>
+                      )}
+                      {hasRequestPrices && (
+                        <TableCell className='py-2.5 text-right align-top font-mono'>
+                          {Number(tier.requestPrice || 0) > 0 ? (
+                            <span className='font-semibold'>
+                              {formatRequestPrice(Number(tier.requestPrice))}
+                            </span>
+                          ) : (
+                            '-'
+                          )}
                         </TableCell>
                       )}
                       {visiblePriceFields.map((v) => {

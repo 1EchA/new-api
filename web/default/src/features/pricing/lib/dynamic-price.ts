@@ -28,7 +28,7 @@ import {
   type ParsedTier,
 } from './billing-expr'
 
-type DynamicPriceOptions = {
+export type DynamicPriceOptions = {
   tokenUnit: TokenUnit
   showRechargePrice?: boolean
   priceRate?: number
@@ -46,6 +46,13 @@ export type DynamicPriceEntry = {
   variable: BillingVar
 }
 
+export type DynamicRequestPriceEntry = {
+  key: string
+  label: string
+  value: number
+  formatted: string
+}
+
 export type DynamicPricingSummary = {
   tiers: ParsedTier[]
   tier: ParsedTier | null
@@ -54,6 +61,7 @@ export type DynamicPricingSummary = {
   isSpecialExpression: boolean
   rawExpression: string
   entries: DynamicPriceEntry[]
+  requestEntries: DynamicRequestPriceEntry[]
   primaryEntries: DynamicPriceEntry[]
   secondaryEntries: DynamicPriceEntry[]
 }
@@ -79,14 +87,16 @@ export function isDynamicPricingModel(model: PricingModel): boolean {
   return model.billing_mode === 'tiered_expr' && Boolean(model.billing_expr)
 }
 
-export function getDynamicDisplayGroupRatio(model: PricingModel): number {
+export function getDynamicDisplayGroupRatio(
+  model: PricingModel,
+  groupRatios: Record<string, number> = model.group_ratio || {}
+): number {
   const groups = Array.isArray(model.enable_groups) ? model.enable_groups : []
-  const ratios = model.group_ratio || {}
   if (groups.length === 0) return 1
 
   let minRatio = Number.POSITIVE_INFINITY
   for (const group of groups) {
-    const ratio = ratios[group]
+    const ratio = groupRatios[group]
     if (ratio !== undefined && ratio < minRatio) {
       minRatio = ratio
     }
@@ -137,6 +147,13 @@ export function getDynamicPricingTiers(model: PricingModel): ParsedTier[] {
   return parseTiersFromExpr(billingExpr)
 }
 
+export function hasDynamicRequestPrices(model: PricingModel): boolean {
+  return getDynamicPricingTiers(model).some((tier) => {
+    const requestPrice = Number(tier.requestPrice)
+    return Number.isFinite(requestPrice) && requestPrice > 0
+  })
+}
+
 export function hasDynamicRequestRules(model: PricingModel): boolean {
   if (!isDynamicPricingModel(model)) return false
   const { requestRuleExpr } = splitBillingExprAndRequestRules(
@@ -184,6 +201,19 @@ export function getDynamicPricingSummary(
   const tiers = getDynamicPricingTiers(model)
   const tier = tiers[0] || null
   const entries = getDynamicPriceEntries(tier, options)
+  const requestEntries = tiers.flatMap((currentTier, index) => {
+    const requestPrice = Number(currentTier.requestPrice)
+    if (!Number.isFinite(requestPrice) || requestPrice <= 0) return []
+
+    return [
+      {
+        key: `${currentTier.label || 'tier'}-${index}`,
+        label: currentTier.label || `Tier ${index + 1}`,
+        value: requestPrice,
+        formatted: formatDynamicRequestPrice(requestPrice, options),
+      },
+    ]
+  })
   const rawExpression = model.billing_expr || ''
 
   return {
@@ -194,6 +224,7 @@ export function getDynamicPricingSummary(
     isSpecialExpression: rawExpression.trim().length > 0 && tiers.length === 0,
     rawExpression,
     entries,
+    requestEntries,
     primaryEntries: entries.filter((entry) =>
       PRIMARY_DYNAMIC_FIELDS.has(entry.field)
     ),
@@ -203,9 +234,9 @@ export function getDynamicPricingSummary(
   }
 }
 
-function formatRequestUSD(
+export function formatDynamicRequestPrice(
   valueUSD: number,
-  options: DynamicPriceOptions
+  options: Omit<DynamicPriceOptions, 'tokenUnit'>
 ): string {
   const groupRatio = options.groupRatioMultiplier ?? 1
   const priceRate = options.priceRate ?? 1
@@ -301,7 +332,7 @@ export function getRequestDurationPricingSummary(
     const parsed = extractDurationUnitPrice(body)
     if (!parsed || !Number.isFinite(parsed.coefficient)) continue
 
-    const price = formatRequestUSD(parsed.coefficient, options)
+    const price = formatDynamicRequestPrice(parsed.coefficient, options)
     entries.push({
       label,
       formula: parsed.usesCeil ? `ceil(seconds × ${price})` : `${price}/sec`,
@@ -311,7 +342,9 @@ export function getRequestDurationPricingSummary(
   return entries.length > 0 ? entries : null
 }
 
-function getStaticDurationRules(modelName: string): StaticDurationRule[] | null {
+function getStaticDurationRules(
+  modelName: string
+): StaticDurationRule[] | null {
   switch (normalizePricingModelName(modelName)) {
     case 'seedance-2':
       return [
@@ -359,7 +392,7 @@ export function getEffectiveRequestDurationPricingSummary(
   if (!staticRules || staticRules.length === 0) return null
 
   return staticRules.map((rule) => {
-    const price = formatRequestUSD(rule.coefficient, options)
+    const price = formatDynamicRequestPrice(rule.coefficient, options)
     return {
       label: rule.label,
       formula: rule.usesCeil ? `ceil(seconds × ${price})` : `${price}/sec`,

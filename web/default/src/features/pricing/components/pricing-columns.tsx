@@ -30,8 +30,10 @@ import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, StatusBadgeList } from '@/components/status-badge'
 import { DEFAULT_TOKEN_UNIT, QUOTA_TYPE_VALUES } from '../constants'
 import {
+  getDynamicDisplayGroupRatio,
   getDynamicPricingSummary,
   getEffectiveRequestDurationPricingSummary,
+  hasDynamicRequestPrices,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
 import { isTokenBasedModel } from '../lib/model-helpers'
@@ -102,7 +104,9 @@ export function usePricingColumns(
 
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
   const selectedGroupRatio =
-    selectedGroup && selectedGroup in groupRatios ? groupRatios[selectedGroup] : 1
+    selectedGroup && selectedGroup in groupRatios
+      ? groupRatios[selectedGroup]
+      : 1
 
   return [
     // Model column
@@ -138,24 +142,34 @@ export function usePricingColumns(
       cell: ({ row }) => {
         const model = row.original
         const isTokenBased = model.quota_type === QUOTA_TYPE_VALUES.TOKEN
-        const requestDurationSummary = getEffectiveRequestDurationPricingSummary(model, {
-          tokenUnit,
-          showRechargePrice,
-          priceRate,
-          usdExchangeRate,
-          groupRatioMultiplier: selectedGroupRatio,
-        })
-        const label = isTokenBased
-          ? t('Token')
-          : requestDurationSummary && requestDurationSummary.length > 0
-            ? 'Per Second'
-            : model.billing_mode === 'tiered_expr' && model.billing_expr
-              ? t('Dynamic Pricing')
-              : t('Request')
+        const isDynamicRequestPriced = hasDynamicRequestPrices(model)
+        const requestDurationSummary =
+          getEffectiveRequestDurationPricingSummary(model, {
+            tokenUnit,
+            showRechargePrice,
+            priceRate,
+            usdExchangeRate,
+            groupRatioMultiplier: selectedGroupRatio,
+          })
+        let label = t('Request')
+        if (isDynamicRequestPriced) {
+          label = t('Request')
+        } else if (isTokenBased) {
+          label = t('Token')
+        } else if (
+          requestDurationSummary &&
+          requestDurationSummary.length > 0
+        ) {
+          label = 'Per Second'
+        } else if (model.billing_mode === 'tiered_expr' && model.billing_expr) {
+          label = t('Dynamic Pricing')
+        }
         return (
           <StatusBadge
             label={label}
-            variant={isTokenBased ? 'info' : 'neutral'}
+            variant={
+              isTokenBased && !isDynamicRequestPriced ? 'info' : 'neutral'
+            }
             copyable={false}
           />
         )
@@ -173,20 +187,25 @@ export function usePricingColumns(
       ),
       cell: ({ row }) => {
         const model = row.original
+        const dynamicGroupRatio =
+          selectedGroup && selectedGroup in groupRatios
+            ? groupRatios[selectedGroup]
+            : getDynamicDisplayGroupRatio(model, groupRatios)
         const dynamicSummary = getDynamicPricingSummary(model, {
           tokenUnit,
           showRechargePrice,
           priceRate,
           usdExchangeRate,
-          groupRatioMultiplier: selectedGroupRatio,
+          groupRatioMultiplier: dynamicGroupRatio,
         })
-        const requestDurationSummary = getEffectiveRequestDurationPricingSummary(model, {
-          tokenUnit,
-          showRechargePrice,
-          priceRate,
-          usdExchangeRate,
-          groupRatioMultiplier: selectedGroupRatio,
-        })
+        const requestDurationSummary =
+          getEffectiveRequestDurationPricingSummary(model, {
+            tokenUnit,
+            showRechargePrice,
+            priceRate,
+            usdExchangeRate,
+            groupRatioMultiplier: selectedGroupRatio,
+          })
 
         if (dynamicSummary) {
           if (dynamicSummary.isSpecialExpression) {
@@ -216,6 +235,36 @@ export function usePricingColumns(
                 <code className='text-muted-foreground/70 mt-1 line-clamp-2 block font-mono text-[10px] leading-relaxed break-all'>
                   {dynamicSummary.rawExpression}
                 </code>
+              </div>
+            )
+          }
+
+          if (dynamicSummary.requestEntries.length > 0) {
+            const requestEntries = dynamicSummary.requestEntries.slice(0, 2)
+            return (
+              <div className='min-w-[180px]'>
+                <span className='font-mono text-sm tabular-nums'>
+                  {requestEntries.map((entry, index) => (
+                    <span key={entry.key}>
+                      {index > 0 && (
+                        <span className='text-muted-foreground/40 mx-1'>/</span>
+                      )}
+                      {dynamicSummary.requestEntries.length > 1 && (
+                        <span className='text-muted-foreground mr-1 font-sans text-xs'>
+                          {entry.label}
+                        </span>
+                      )}
+                      {stripTrailingZeros(entry.formatted)}
+                    </span>
+                  ))}
+                </span>
+                <div className='text-muted-foreground/50 text-[10px]'>
+                  / {t('request')}
+                  {dynamicSummary.tierCount > requestEntries.length &&
+                    ` · ${t('{{count}} tiers', {
+                      count: dynamicSummary.tierCount,
+                    })}`}
+                </div>
               </div>
             )
           }

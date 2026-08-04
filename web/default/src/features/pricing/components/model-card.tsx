@@ -25,6 +25,7 @@ import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { StatusBadge } from '@/components/status-badge'
 import { DEFAULT_TOKEN_UNIT } from '../constants'
 import {
+  getDynamicDisplayGroupRatio,
   getDynamicPricingSummary,
   getEffectiveRequestDurationPricingSummary,
 } from '../lib/dynamic-price'
@@ -61,7 +62,13 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const selectedGroup = props.selectedGroup
   const groupRatios = props.groupRatios || {}
   const selectedGroupRatio =
-    selectedGroup && selectedGroup in groupRatios ? groupRatios[selectedGroup] : 1
+    selectedGroup && selectedGroup in groupRatios
+      ? groupRatios[selectedGroup]
+      : 1
+  const dynamicGroupRatio =
+    selectedGroup && selectedGroup in groupRatios
+      ? groupRatios[selectedGroup]
+      : getDynamicDisplayGroupRatio(props.model, groupRatios)
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
   const tags = parseTags(props.model.tags)
@@ -71,7 +78,9 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
     ? getLobeIcon(props.model.vendor_icon, 28)
     : null
   const initial = props.model.model_name?.charAt(0).toUpperCase() || '?'
-  const normalizedModelName = (props.model.model_name || '').trim().toLowerCase()
+  const normalizedModelName = (props.model.model_name || '')
+    .trim()
+    .toLowerCase()
   const fixedGrokDuration = normalizedModelName.match(
     /^grok-video(?:-1\.5-preview)?-(10|15)s$/
   )?.[1]
@@ -85,7 +94,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
         showRechargePrice,
         priceRate,
         usdExchangeRate,
-        groupRatioMultiplier: selectedGroupRatio,
+        groupRatioMultiplier: dynamicGroupRatio,
       })
     : null
   const requestDurationSummary = getEffectiveRequestDurationPricingSummary(
@@ -98,13 +107,16 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
       groupRatioMultiplier: selectedGroupRatio,
     }
   )
-  const pricingModeLabel = isTokenBased
-    ? t('Token-based')
-    : requestDurationSummary && requestDurationSummary.length > 0
-      ? 'Per Second'
-      : isDynamicPricing
-        ? t('Dynamic Pricing')
-        : t('Per Request')
+  let pricingModeLabel = t('Per Request')
+  if (dynamicSummary && dynamicSummary.requestEntries.length > 0) {
+    pricingModeLabel = t('Per Request')
+  } else if (isTokenBased) {
+    pricingModeLabel = t('Token-based')
+  } else if (requestDurationSummary && requestDurationSummary.length > 0) {
+    pricingModeLabel = 'Per Second'
+  } else if (isDynamicPricing) {
+    pricingModeLabel = t('Dynamic Pricing')
+  }
   const description =
     normalizedModelName === 'grok-imagine-video'
       ? 'Text-to-video and image-to-video. Supports up to 15 seconds.'
@@ -175,7 +187,8 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             <div className='mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs sm:mt-1 sm:gap-x-3'>
               {dynamicSummary ? (
                 dynamicSummary.isSpecialExpression ? (
-                  requestDurationSummary && requestDurationSummary.length > 0 ? (
+                  requestDurationSummary &&
+                  requestDurationSummary.length > 0 ? (
                     <>
                       {requestDurationSummary.slice(0, 2).map((entry) => (
                         <span
@@ -199,6 +212,23 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
                       </code>
                     </span>
                   )
+                ) : dynamicSummary.requestEntries.length > 0 ? (
+                  <>
+                    {dynamicSummary.requestEntries.slice(0, 2).map((entry) => (
+                      <span
+                        key={entry.key}
+                        className='text-muted-foreground whitespace-nowrap'
+                      >
+                        {dynamicSummary.requestEntries.length > 1 && (
+                          <span>{entry.label} </span>
+                        )}
+                        <span className='text-foreground font-mono font-semibold'>
+                          {entry.formatted}
+                        </span>{' '}
+                        / {t('request')}
+                      </span>
+                    ))}
+                  </>
                 ) : dynamicSummary.primaryEntries.length > 0 ? (
                   <>
                     {dynamicSummary.primaryEntries.map((entry) => (

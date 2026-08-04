@@ -237,6 +237,8 @@ export type TierCondition = {
 export type ParsedTier = {
   label: string
   conditions: TierCondition[]
+  /** Fixed USD amount returned directly by tier(label, amount). */
+  requestPrice?: number
   [field: string]: unknown
 }
 
@@ -262,6 +264,10 @@ function parseTierBody(bodyStr: string): Record<string, number> {
   for (const [varName, field] of Object.entries(BILLING_VAR_KEY_TO_FIELD)) {
     tier[field] = coeffs[varName] || 0
   }
+  const scalarBody = bodyStr.trim()
+  if (NUMERIC_LITERAL_REGEX.test(scalarBody)) {
+    tier.requestPrice = Number(scalarBody)
+  }
   return tier
 }
 
@@ -273,7 +279,7 @@ export function parseTiersFromExpr(exprStr: string): ParsedTier[] {
       `((?:(?:p|c|len)\\s*(?:<|<=|>|>=)\\s*[\\d.eE+]+)` +
       `(?:\\s*&&\\s*(?:p|c|len)\\s*(?:<|<=|>|>=)\\s*[\\d.eE+]+)*)`
     const tierRe = new RegExp(
-      `(?:${condGroup}\\s*\\?\\s*)?tier\\("([^"]*)",\\s*([^)]+)\\)`,
+      `(?:${condGroup}\\s*\\?\\s*)?tier\\((?:"([^"]*)"|param\\("([^"]+)"\\)),\\s*([^)]+)\\)`,
       'g'
     )
     const tiers: ParsedTier[] = []
@@ -293,8 +299,8 @@ export function parseTiersFromExpr(exprStr: string): ParsedTier[] {
           }
         }
       }
-      const tier = parseTierBody(m[3]) as ParsedTier
-      tier.label = m[2]
+      const tier = parseTierBody(m[4]) as ParsedTier
+      tier.label = m[2] || m[3]
       tier.conditions = conditions
       tiers.push(tier)
     }
