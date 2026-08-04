@@ -2,10 +2,14 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,9 +20,12 @@ import (
 )
 
 var (
-	httpClient      *http.Client
-	proxyClientLock sync.Mutex
-	proxyClients    = make(map[string]*http.Client)
+	httpClient           *http.Client
+	http1Client          *http.Client
+	proxyClientLock      sync.Mutex
+	proxyClients         = make(map[string]*http.Client)
+	http1ProxyClients    = make(map[string]*http.Client)
+	relayHTTP1ChannelIDs = make(map[int]struct{})
 )
 
 func newHTTPTransport() *http.Transport {
@@ -30,6 +37,45 @@ func newHTTPTransport() *http.Transport {
 		ExpectContinueTimeout: 1 * time.Second,
 		ForceAttemptHTTP2:     true,
 	}
+}
+
+func newHTTP1Transport() *http.Transport {
+	transport := newHTTPTransport()
+	transport.ForceAttemptHTTP2 = false
+	// An empty TLSNextProto map disables the automatic HTTP/2 upgrade. Merely
+	// setting ForceAttemptHTTP2=false is not a sufficiently explicit contract
+	// for a provider-specific HTTP/1.1 experiment.
+	transport.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)
+	// Zero means no active per-host connection cap. Upload-heavy channels can
+	// create independent HTTP/1.1 connections at peak concurrency instead of
+	// moving the queue from one HTTP/2 socket into this process.
+	transport.MaxConnsPerHost = 0
+	return transport
+}
+
+func parseChannelIDSet(raw string) map[int]struct{} {
+	ids := make(map[int]struct{})
+	for _, item := range strings.Split(raw, ",") {
+		id, err := strconv.Atoi(strings.TrimSpace(item))
+		if err == nil && id > 0 {
+			ids[id] = struct{}{}
+		}
+	}
+	return ids
+}
+
+func relayClient(transport *http.Transport) *http.Client {
+	if common.TLSInsecureSkipVerify {
+		transport.TLSClientConfig = common.InsecureTLSConfig
+	}
+	client := &http.Client{
+		Transport:     transport,
+		CheckRedirect: checkRedirect,
+	}
+	if common.RelayTimeout > 0 {
+		client.Timeout = time.Duration(common.RelayTimeout) * time.Second
+	}
+	return client
 }
 
 func checkRedirect(req *http.Request, via []*http.Request) error {
@@ -45,24 +91,13 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func InitHttpClient() {
+	relayHTTP1ChannelIDs = parseChannelIDSet(os.Getenv("RELAY_HTTP1_CHANNEL_IDS"))
 	transport := newHTTPTransport()
-	transport.Proxy = http.ProxyFromEnvironment // Support HTTP_PROXY, HTTPS_PROXY, NO_PROXY env vars
-	if common.TLSInsecureSkipVerify {
-		transport.TLSClientConfig = common.InsecureTLSConfig
-	}
-
-	if common.RelayTimeout == 0 {
-		httpClient = &http.Client{
-			Transport:     transport,
-			CheckRedirect: checkRedirect,
-		}
-	} else {
-		httpClient = &http.Client{
-			Transport:     transport,
-			Timeout:       time.Duration(common.RelayTimeout) * time.Second,
-			CheckRedirect: checkRedirect,
-		}
-	}
+	transport.Proxy = http.ProxyFromEnvironment
+	httpClient = relayClient(transport)
+	http1Transport := newHTTP1Transport()
+	http1Transport.Proxy = http.ProxyFromEnvironment
+	http1Client = relayClient(http1Transport)
 }
 
 func GetHttpClient() *http.Client {
@@ -77,6 +112,19 @@ func GetHttpClientWithProxy(proxyURL string) (*http.Client, error) {
 	return NewProxyHttpClient(proxyURL)
 }
 
+// GetHttpClientForChannel returns an opt-in HTTP/1.1 client for channels named
+// in RELAY_HTTP1_CHANNEL_IDS. The default remains the shared HTTP/2-capable
+// client so a transport experiment cannot affect unrelated providers.
+func GetHttpClientForChannel(channelID int, proxyURL string) (*http.Client, error) {
+	if _, ok := relayHTTP1ChannelIDs[channelID]; ok {
+		if proxyURL == "" {
+			return http1Client, nil
+		}
+		return newProxyHttpClient(proxyURL, true)
+	}
+	return GetHttpClientWithProxy(proxyURL)
+}
+
 // ResetProxyClientCache 清空代理客户端缓存，确保下次使用时重新初始化
 func ResetProxyClientCache() {
 	proxyClientLock.Lock()
@@ -86,12 +134,25 @@ func ResetProxyClientCache() {
 			transport.CloseIdleConnections()
 		}
 	}
+	for _, client := range http1ProxyClients {
+		if transport, ok := client.Transport.(*http.Transport); ok && transport != nil {
+			transport.CloseIdleConnections()
+		}
+	}
 	proxyClients = make(map[string]*http.Client)
+	http1ProxyClients = make(map[string]*http.Client)
 }
 
 // NewProxyHttpClient 创建支持代理的 HTTP 客户端
 func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
+	return newProxyHttpClient(proxyURL, false)
+}
+
+func newProxyHttpClient(proxyURL string, forceHTTP1 bool) (*http.Client, error) {
 	if proxyURL == "" {
+		if forceHTTP1 && http1Client != nil {
+			return http1Client, nil
+		}
 		if client := GetHttpClient(); client != nil {
 			return client, nil
 		}
@@ -99,7 +160,11 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 	}
 
 	proxyClientLock.Lock()
-	if client, ok := proxyClients[proxyURL]; ok {
+	cache := proxyClients
+	if forceHTTP1 {
+		cache = http1ProxyClients
+	}
+	if client, ok := cache[proxyURL]; ok {
 		proxyClientLock.Unlock()
 		return client, nil
 	}
@@ -113,17 +178,20 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 	switch parsedURL.Scheme {
 	case "http", "https":
 		transport := newHTTPTransport()
+		if forceHTTP1 {
+			transport = newHTTP1Transport()
+		}
 		transport.Proxy = http.ProxyURL(parsedURL)
 		if common.TLSInsecureSkipVerify {
 			transport.TLSClientConfig = common.InsecureTLSConfig
 		}
-		client := &http.Client{
-			Transport:     transport,
-			CheckRedirect: checkRedirect,
-		}
-		client.Timeout = time.Duration(common.RelayTimeout) * time.Second
+		client := relayClient(transport)
 		proxyClientLock.Lock()
-		proxyClients[proxyURL] = client
+		cache = proxyClients
+		if forceHTTP1 {
+			cache = http1ProxyClients
+		}
+		cache[proxyURL] = client
 		proxyClientLock.Unlock()
 		return client, nil
 
@@ -148,6 +216,9 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 		}
 
 		transport := newHTTPTransport()
+		if forceHTTP1 {
+			transport = newHTTP1Transport()
+		}
 		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return dialer.Dial(network, addr)
 		}
@@ -155,10 +226,13 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 			transport.TLSClientConfig = common.InsecureTLSConfig
 		}
 
-		client := &http.Client{Transport: transport, CheckRedirect: checkRedirect}
-		client.Timeout = time.Duration(common.RelayTimeout) * time.Second
+		client := relayClient(transport)
 		proxyClientLock.Lock()
-		proxyClients[proxyURL] = client
+		cache = proxyClients
+		if forceHTTP1 {
+			cache = http1ProxyClients
+		}
+		cache[proxyURL] = client
 		proxyClientLock.Unlock()
 		return client, nil
 
