@@ -27,6 +27,7 @@ import (
 type submitTask struct {
 	ID            string `json:"id"`
 	TaskID        string `json:"task_id"`
+	RequestID     string `json:"request_id,omitempty"`
 	Object        string `json:"object"`
 	Model         string `json:"model"`
 	Status        string `json:"status"`
@@ -125,6 +126,10 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
+	bodyBytes, err = normalizeXAIVideoSize(bodyBytes)
+	if err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_size", http.StatusBadRequest)
+	}
 	info.BillingRequestInput = &billingexpr.RequestInput{
 		Headers: info.RequestHeaders,
 		Body:    bodyBytes,
@@ -133,7 +138,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 }
 
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
-	return fmt.Sprintf("%s/v1/videos", a.baseURL), nil
+	return fmt.Sprintf("%s/v1/videos/generations", a.baseURL), nil
 }
 
 func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
@@ -155,32 +160,154 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	if body, err = sjson.SetBytes(body, "model", info.UpstreamModelName); err != nil {
 		return nil, errors.Wrap(err, "set_model_failed")
 	}
+
+	duration := gjson.GetBytes(body, "duration").Int()
+	if duration <= 0 {
+		if seconds := strings.TrimSpace(gjson.GetBytes(body, "seconds").String()); seconds != "" {
+			duration64, parseErr := strconv.ParseInt(seconds, 10, 64)
+			if parseErr == nil && duration64 > 0 {
+				duration = duration64
+			}
+		}
+	}
 	if modelConfig, ok := resolveGrokVideoModel(info.OriginModelName); ok && modelConfig.duration > 0 {
-		body, err = sjson.SetBytes(body, "duration", modelConfig.duration)
+		duration = int64(modelConfig.duration)
+	}
+	if duration > 0 {
+		body, err = sjson.SetBytes(body, "duration", duration)
 		if err != nil {
 			return nil, errors.Wrap(err, "set_duration_failed")
 		}
-		body, err = sjson.SetBytes(body, "seconds", strconv.Itoa(modelConfig.duration))
-		if err != nil {
-			return nil, errors.Wrap(err, "set_seconds_failed")
-		}
+	}
+	body, err = sjson.DeleteBytes(body, "seconds")
+	if err != nil {
+		return nil, errors.Wrap(err, "delete_seconds_failed")
 	}
 
-	if !gjson.GetBytes(body, "image_url").Exists() {
-		if image := gjson.GetBytes(body, "image"); image.Exists() && strings.TrimSpace(image.String()) != "" {
-			body, err = sjson.SetBytes(body, "image_url", image.String())
-			if err != nil {
-				return nil, errors.Wrap(err, "set_image_url_failed")
-			}
-		} else if image := gjson.GetBytes(body, "images.0"); image.Exists() && strings.TrimSpace(image.String()) != "" {
-			body, err = sjson.SetBytes(body, "image_url", image.String())
-			if err != nil {
-				return nil, errors.Wrap(err, "set_image_url_failed")
-			}
-		}
+	body, err = normalizeXAIImageInputs(body)
+	if err != nil {
+		return nil, err
+	}
+	body, err = normalizeXAIVideoSize(body)
+	if err != nil {
+		return nil, err
 	}
 
 	return bytes.NewReader(body), nil
+}
+
+func normalizeXAIImageInputs(body []byte) ([]byte, error) {
+	var err error
+	image := gjson.GetBytes(body, "image")
+	if image.Exists() && image.Type == gjson.String && strings.TrimSpace(image.String()) != "" {
+		body, err = sjson.SetBytes(body, "image", map[string]string{"url": image.String()})
+		if err != nil {
+			return nil, errors.Wrap(err, "normalize_image_failed")
+		}
+	} else if imageURL := gjson.GetBytes(body, "image_url"); imageURL.Exists() && strings.TrimSpace(imageURL.String()) != "" {
+		body, err = sjson.SetBytes(body, "image", map[string]string{"url": imageURL.String()})
+		if err != nil {
+			return nil, errors.Wrap(err, "set_image_failed")
+		}
+	} else if images := gjson.GetBytes(body, "images"); images.IsArray() {
+		items := images.Array()
+		if len(items) == 1 && strings.TrimSpace(items[0].String()) != "" {
+			body, err = sjson.SetBytes(body, "image", map[string]string{"url": items[0].String()})
+			if err != nil {
+				return nil, errors.Wrap(err, "set_image_failed")
+			}
+		} else if len(items) > 1 && !gjson.GetBytes(body, "reference_images").Exists() {
+			references := make([]map[string]string, 0, len(items))
+			for _, item := range items {
+				if value := strings.TrimSpace(item.String()); value != "" {
+					references = append(references, map[string]string{"url": value})
+				}
+			}
+			if len(references) > 0 {
+				body, err = sjson.SetBytes(body, "reference_images", references)
+				if err != nil {
+					return nil, errors.Wrap(err, "set_reference_images_failed")
+				}
+			}
+		}
+	}
+
+	if references := gjson.GetBytes(body, "reference_images"); references.IsArray() {
+		items := references.Array()
+		normalized := make([]any, 0, len(items))
+		changed := false
+		for _, item := range items {
+			if item.Type == gjson.String {
+				normalized = append(normalized, map[string]string{"url": item.String()})
+				changed = true
+				continue
+			}
+			var value any
+			if unmarshalErr := common.Unmarshal([]byte(item.Raw), &value); unmarshalErr != nil {
+				return nil, errors.Wrap(unmarshalErr, "normalize_reference_images_failed")
+			}
+			normalized = append(normalized, value)
+		}
+		if changed {
+			body, err = sjson.SetBytes(body, "reference_images", normalized)
+			if err != nil {
+				return nil, errors.Wrap(err, "normalize_reference_images_failed")
+			}
+		}
+	}
+
+	body, err = sjson.DeleteBytes(body, "image_url")
+	if err != nil {
+		return nil, errors.Wrap(err, "delete_image_url_failed")
+	}
+	body, err = sjson.DeleteBytes(body, "images")
+	if err != nil {
+		return nil, errors.Wrap(err, "delete_images_failed")
+	}
+	return body, nil
+}
+
+func normalizeXAIVideoSize(body []byte) ([]byte, error) {
+	size := strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "size").String()))
+	if size == "" {
+		return body, nil
+	}
+
+	aspectRatio := ""
+	resolution := ""
+	switch size {
+	case "1280x720", "1920x1080":
+		aspectRatio, resolution = "16:9", "720p"
+	case "720x1280", "1080x1920":
+		aspectRatio, resolution = "9:16", "720p"
+	case "854x480":
+		aspectRatio, resolution = "16:9", "480p"
+	case "480x854":
+		aspectRatio, resolution = "9:16", "480p"
+	case "720x720", "1024x1024":
+		aspectRatio, resolution = "1:1", "720p"
+	default:
+		return nil, fmt.Errorf("unsupported xai video size: %s", size)
+	}
+
+	var err error
+	if !gjson.GetBytes(body, "aspect_ratio").Exists() {
+		body, err = sjson.SetBytes(body, "aspect_ratio", aspectRatio)
+		if err != nil {
+			return nil, errors.Wrap(err, "set_aspect_ratio_failed")
+		}
+	}
+	if !gjson.GetBytes(body, "resolution").Exists() {
+		body, err = sjson.SetBytes(body, "resolution", resolution)
+		if err != nil {
+			return nil, errors.Wrap(err, "set_resolution_failed")
+		}
+	}
+	body, err = sjson.DeleteBytes(body, "size")
+	if err != nil {
+		return nil, errors.Wrap(err, "delete_size_failed")
+	}
+	return body, nil
 }
 
 func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (*http.Response, error) {
@@ -199,7 +326,10 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return "", nil, service.TaskErrorWrapper(errors.Wrapf(err, "body: %s", responseBody), "unmarshal_response_body_failed", http.StatusInternalServerError)
 	}
 
-	upstreamID := strings.TrimSpace(submitResp.TaskID)
+	upstreamID := strings.TrimSpace(submitResp.RequestID)
+	if upstreamID == "" {
+		upstreamID = strings.TrimSpace(submitResp.TaskID)
+	}
 	if upstreamID == "" {
 		upstreamID = strings.TrimSpace(submitResp.ID)
 	}
@@ -209,7 +339,16 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 
 	submitResp.ID = info.PublicTaskID
 	submitResp.TaskID = info.PublicTaskID
+	submitResp.RequestID = ""
 	submitResp.Model = info.OriginModelName
+	if submitResp.Status == "" {
+		submitResp.Status = "queued"
+	}
+	if submitResp.Seconds == "" && info.BillingRequestInput != nil {
+		if duration := gjson.GetBytes(info.BillingRequestInput.Body, "duration"); duration.Exists() {
+			submitResp.Seconds = duration.String()
+		}
+	}
 	submitResp.QueryEndpoint = fmt.Sprintf("/v1/videos/%s", info.PublicTaskID)
 
 	publicBody, err := common.Marshal(submitResp)
@@ -274,10 +413,10 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 		taskInfo.Status = model.TaskStatusSubmitted
 	case "processing", "in_progress":
 		taskInfo.Status = model.TaskStatusInProgress
-	case "completed":
+	case "completed", "done":
 		taskInfo.Status = model.TaskStatusSuccess
 		taskInfo.Url = videoURL
-	case "failed", "cancelled":
+	case "failed", "cancelled", "expired":
 		taskInfo.Status = model.TaskStatusFailure
 		if resTask.Error != nil && strings.TrimSpace(resTask.Error.Message) != "" {
 			taskInfo.Reason = resTask.Error.Message
@@ -333,13 +472,13 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	}
 
 	resp := map[string]any{
-		"task_id":          task.TaskID,
-		"id":               task.TaskID,
-		"status":           status,
-		"progress":         progress,
-		"completed":        completed,
-		"failed":           failed,
-		"query_endpoint":   fmt.Sprintf("/v1/videos/%s", task.TaskID),
+		"task_id":        task.TaskID,
+		"id":             task.TaskID,
+		"status":         status,
+		"progress":       progress,
+		"completed":      completed,
+		"failed":         failed,
+		"query_endpoint": fmt.Sprintf("/v1/videos/%s", task.TaskID),
 	}
 	if completed {
 		resp["video_url"] = taskcommon.BuildProxyURL(task.TaskID)
