@@ -3,11 +3,20 @@ package service
 import (
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestNewHTTPTransportUsesSafeConnectionTimeouts(t *testing.T) {
+	transport := newHTTPTransport()
+	require.True(t, transport.ForceAttemptHTTP2)
+	require.Equal(t, 90*time.Second, transport.IdleConnTimeout)
+	require.Equal(t, 10*time.Second, transport.TLSHandshakeTimeout)
+	require.Equal(t, time.Second, transport.ExpectContinueTimeout)
+}
 
 func TestShouldCopyMediaProxyHeaderBlocksUpstreamIdentityHeaders(t *testing.T) {
 	require.False(t, ShouldCopyMediaProxyHeader(nil, "Set-Cookie", []string{"a=b"}))

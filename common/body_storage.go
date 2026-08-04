@@ -14,6 +14,9 @@ import (
 type BodyStorage interface {
 	io.ReadSeeker
 	io.Closer
+	// NewReader returns an independent reader positioned at the beginning.
+	// net/http uses it to replay a request safely after an HTTP/2 GOAWAY.
+	NewReader() (io.ReadCloser, error)
 	// Bytes 获取全部内容
 	Bytes() ([]byte, error)
 	// Size 获取数据大小
@@ -69,6 +72,15 @@ func (m *memoryStorage) Close() error {
 		DecrementMemoryBuffers(m.size)
 	}
 	return nil
+}
+
+func (m *memoryStorage) NewReader() (io.ReadCloser, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if atomic.LoadInt32(&m.closed) == 1 {
+		return nil, ErrStorageClosed
+	}
+	return io.NopCloser(bytes.NewReader(m.data)), nil
 }
 
 func (m *memoryStorage) Bytes() ([]byte, error) {
@@ -195,6 +207,15 @@ func (d *diskStorage) Close() error {
 	return nil
 }
 
+func (d *diskStorage) NewReader() (io.ReadCloser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if atomic.LoadInt32(&d.closed) == 1 {
+		return nil, ErrStorageClosed
+	}
+	return os.Open(d.filePath)
+}
+
 func (d *diskStorage) Bytes() ([]byte, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -302,9 +323,26 @@ func CreateBodyStorageFromReader(reader io.Reader, contentLength int64, maxBytes
 	return storage, nil
 }
 
+type replayableReader interface {
+	NewReader() (io.ReadCloser, error)
+}
+
+type replayableReaderOnly struct {
+	io.Reader
+	replayable replayableReader
+}
+
+func (r replayableReaderOnly) NewReader() (io.ReadCloser, error) {
+	return r.replayable.NewReader()
+}
+
 // ReaderOnly wraps an io.Reader to hide io.Closer, preventing http.NewRequest
-// from type-asserting io.ReadCloser and closing the underlying BodyStorage.
+// from closing the underlying BodyStorage. Replay support is preserved when
+// the reader can create an independent copy.
 func ReaderOnly(r io.Reader) io.Reader {
+	if replayable, ok := r.(replayableReader); ok {
+		return replayableReaderOnly{Reader: r, replayable: replayable}
+	}
 	return struct{ io.Reader }{r}
 }
 

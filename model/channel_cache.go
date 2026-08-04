@@ -94,10 +94,10 @@ func SyncChannelCache(frequency int) {
 	}
 }
 
-func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel, error) {
+func GetRandomSatisfiedChannel(group string, model string, retry int, excludedChannelIds ...int) (*Channel, error) {
 	// if memory cache is disabled, get channel directly from database
 	if !common.MemoryCacheEnabled {
-		return GetChannel(group, model, retry)
+		return GetChannel(group, model, retry, excludedChannelIds...)
 	}
 
 	channelSyncLock.RLock()
@@ -110,6 +110,24 @@ func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel,
 	if len(channels) == 0 {
 		normalizedModel := ratio_setting.FormatMatchingModelName(model)
 		channels = group2model2channels[group][normalizedModel]
+	}
+
+	if len(channels) == 0 {
+		return nil, nil
+	}
+
+	if len(excludedChannelIds) > 0 {
+		excluded := make(map[int]struct{}, len(excludedChannelIds))
+		for _, channelId := range excludedChannelIds {
+			excluded[channelId] = struct{}{}
+		}
+		filtered := make([]int, 0, len(channels))
+		for _, channelId := range channels {
+			if _, found := excluded[channelId]; !found {
+				filtered = append(filtered, channelId)
+			}
+		}
+		channels = filtered
 	}
 
 	if len(channels) == 0 {

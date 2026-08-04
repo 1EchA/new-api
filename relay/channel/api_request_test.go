@@ -1,14 +1,45 @@
 package channel
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	basecommon "github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestNewRequestWithReplayableBodyCreatesFreshBody(t *testing.T) {
+	payload := []byte(`{"model":"image-test","prompt":"hello"}`)
+	storage, err := basecommon.CreateBodyStorage(payload)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = storage.Close() })
+
+	req, err := newRequestWithReplayableBody(http.MethodPost, "https://example.com/v1/images", basecommon.ReaderOnly(storage))
+	require.NoError(t, err)
+	require.NotNil(t, req.GetBody)
+
+	initial, err := io.ReadAll(req.Body)
+	require.NoError(t, err)
+	require.Equal(t, payload, initial)
+
+	firstReplay, err := req.GetBody()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = firstReplay.Close() })
+	secondReplay, err := req.GetBody()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = secondReplay.Close() })
+
+	firstBytes, err := io.ReadAll(firstReplay)
+	require.NoError(t, err)
+	secondBytes, err := io.ReadAll(secondReplay)
+	require.NoError(t, err)
+	require.Equal(t, payload, firstBytes)
+	require.Equal(t, payload, secondBytes)
+}
 
 func TestProcessHeaderOverride_ChannelTestSkipsPassthroughRules(t *testing.T) {
 	t.Parallel()
