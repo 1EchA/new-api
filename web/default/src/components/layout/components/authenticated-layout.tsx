@@ -23,6 +23,7 @@ import { SearchProvider } from '@/context/search-provider'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AnimatedOutlet } from '@/components/page-transition'
 import { SkipToMain } from '@/components/skip-to-main'
+import { useCurrentUserSync } from '@/features/auth/hooks/use-current-user-sync'
 import { AppHeader } from './app-header'
 import { AppSidebar } from './app-sidebar'
 
@@ -32,6 +33,7 @@ type AuthenticatedLayoutProps = {
 
 export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
   const defaultOpen = getCookie('sidebar_state') !== 'false'
+  useCurrentUserSync()
 
   return (
     <LayoutProvider>
