@@ -246,6 +246,66 @@ func TestApplyParamOverrideDelete(t *testing.T) {
 	}
 }
 
+func TestApplyParamOverrideDeletesDeprecatedTemperatureForChannelModels(t *testing.T) {
+	override := map[string]interface{}{
+		"operations": []interface{}{
+			map[string]interface{}{
+				"path": "temperature",
+				"mode": "delete",
+				"conditions": []interface{}{
+					map[string]interface{}{
+						"path":  "model",
+						"mode":  "full",
+						"value": "claude-sonnet-5",
+					},
+					map[string]interface{}{
+						"path":  "model",
+						"mode":  "full",
+						"value": "claude-opus-4-8",
+					},
+				},
+			},
+		},
+	}
+
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "sonnet removes temperature and preserves request",
+			input: `{"model":"claude-sonnet-5","temperature":0.7,"max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}`,
+			want:  `{"model":"claude-sonnet-5","max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}`,
+		},
+		{
+			name:  "opus removes temperature",
+			input: `{"model":"claude-opus-4-8","temperature":1,"stream":true}`,
+			want:  `{"model":"claude-opus-4-8","stream":true}`,
+		},
+		{
+			name:  "matching model without temperature is unchanged",
+			input: `{"model":"claude-sonnet-5","stream":false}`,
+			want:  `{"model":"claude-sonnet-5","stream":false}`,
+		},
+		{
+			name:  "unrelated model keeps temperature",
+			input: `{"model":"claude-sonnet-4-6","temperature":0.3,"stream":true}`,
+			want:  `{"model":"claude-sonnet-4-6","temperature":0.3,"stream":true}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := ApplyParamOverride([]byte(tt.input), override, nil)
+			if err != nil {
+				t.Fatalf("ApplyParamOverride returned error: %v", err)
+			}
+			assertJSONEqual(t, tt.want, string(out))
+		})
+	}
+}
+
 func TestApplyParamOverrideDeleteWildcardPath(t *testing.T) {
 	input := []byte(`{"tools":[{"type":"bash","custom":{"input_examples":["a"],"other":1}},{"type":"code","custom":{"input_examples":["b"]}},{"type":"noop","custom":{"other":2}}]}`)
 	override := map[string]interface{}{
