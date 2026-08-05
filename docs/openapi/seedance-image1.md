@@ -34,11 +34,10 @@ curl --request POST \
   --header 'Authorization: Bearer YOUR_API_KEY' \
   --header 'Content-Type: application/json' \
   --data '{
-    "model": "seedance-2-intl-xl",
+    "model": "seedance-2.0",
     "prompt": "A cinematic fashion film with graceful motion.",
     "duration": 5,
-    "resolution": "720p",
-    "size": "720x1280"
+    "resolution": "720p"
   }'
 ```
 
@@ -61,11 +60,11 @@ Common patterns:
 - Text to video
   - required: `model`, `prompt`
 - Image to video
-  - common payload shape: include image reference fields such as `image_urls`
+  - include `image`, `image_tail`, or `images`
 - First & last frame
   - common payload shape: include the corresponding frame reference inputs
 - Multi-ref
-  - common payload shape: include `image_urls`, `video_urls`, `audio_urls` as needed
+  - include `images`, `video`, and `audio` as needed
 
 The exact request body is model-specific, but the route contract stays the same:
 
@@ -81,13 +80,39 @@ Common video fields used by callers:
 - `prompt`
 - `duration`
 - `resolution`
-- `size`
-- `ratio`
+- `aspect_ratio`
+- `image`
+- `image_tail`
+- `images`
+- `video`
+- `audio`
+- `with_audio`
 - `generate_audio`
-- `image_urls`
-- `video_urls`
-- `audio_urls`
-- `disable_safety_checker`
+
+Reference audio requirements:
+
+- pass one public HTTPS URL or an array of 1-3 URLs
+- supported files are `.wav` and `.mp3`
+- each audio file must be 2-15 seconds and no larger than 15 MB
+- total reference-audio duration must not exceed 15 seconds
+- audio cannot be the only reference input; include at least one `image`, `image_tail`, `images`, or `video` reference
+
+`with_audio` and `generate_audio` are independent boolean switches forwarded to the upstream model. They are not aliases for `audio` and do not reference an existing sound file.
+
+Example using an existing audio file:
+
+```json
+{
+  "model": "seedance-2.0",
+  "prompt": "Generate a cinematic video guided by the reference image and soundtrack.",
+  "image": "https://example.com/reference.png",
+  "audio": "https://example.com/reference.mp3",
+  "with_audio": true,
+  "generate_audio": false,
+  "duration": 10,
+  "resolution": "720p"
+}
+```
 
 Notes:
 

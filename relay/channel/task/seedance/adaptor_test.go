@@ -41,7 +41,10 @@ func TestValidateRequestNormalizesAliasesAndBillingInput(t *testing.T) {
 		"image_url":{"url":"https://assets.example.com/first.png"},
 		"image_tail":"https://assets.example.com/last.png",
 		"images":["https://assets.example.com/ref-1.png",{"url":"https://assets.example.com/ref-2.png"}],
-		"video":["https://assets.example.com/ref-1.mp4","https://assets.example.com/ref-2.mp4"]
+		"video":["https://assets.example.com/ref-1.mp4","https://assets.example.com/ref-2.mp4"],
+		"audio":["https://assets.example.com/ref-1.mp3",{"url":"https://assets.example.com/ref-2.wav"}],
+		"with_audio":false,
+		"generate_audio":true
 	}`)
 
 	adaptor := &TaskAdaptor{}
@@ -57,7 +60,10 @@ func TestValidateRequestNormalizesAliasesAndBillingInput(t *testing.T) {
 		"image":"https://assets.example.com/first.png",
 		"image_tail":"https://assets.example.com/last.png",
 		"images":["https://assets.example.com/ref-1.png","https://assets.example.com/ref-2.png"],
-		"video":["https://assets.example.com/ref-1.mp4","https://assets.example.com/ref-2.mp4"]
+		"video":["https://assets.example.com/ref-1.mp4","https://assets.example.com/ref-2.mp4"],
+		"audio":["https://assets.example.com/ref-1.mp3","https://assets.example.com/ref-2.wav"],
+		"with_audio":false,
+		"generate_audio":true
 	}`, string(info.BillingRequestInput.Body))
 	require.Nil(t, adaptor.EstimateBilling(ctx, info), "duration is already priced by the tiered expression")
 }
@@ -104,6 +110,18 @@ func TestValidateRequestRejectsBeforePaidSubmission(t *testing.T) {
 			body: `{"model":"seedance-2.0","prompt":"test","images":["https://a.example/1","https://a.example/2","https://a.example/3","https://a.example/4","https://a.example/5","https://a.example/6","https://a.example/7","https://a.example/8","https://a.example/9","https://a.example/10"]}`,
 		},
 		{
+			name: "too many audio files",
+			body: `{"model":"seedance-2.0","prompt":"test","image":"https://a.example/ref.png","audio":["https://a.example/1.mp3","https://a.example/2.mp3","https://a.example/3.mp3","https://a.example/4.mp3"]}`,
+		},
+		{
+			name: "audio without image or video",
+			body: `{"model":"seedance-2.0","prompt":"test","audio":"https://a.example/ref.mp3"}`,
+		},
+		{
+			name: "with audio must be boolean",
+			body: `{"model":"seedance-2.0","prompt":"test","with_audio":"yes"}`,
+		},
+		{
 			name: "unsupported field",
 			body: `{"model":"seedance-2.0","prompt":"test","size":"1280x720"}`,
 		},
@@ -126,7 +144,10 @@ func TestBuildRequestUsesMappedModelAndStableIdempotencyKey(t *testing.T) {
 		"prompt":"test prompt",
 		"duration":4,
 		"resolution":"480p",
-		"image_url":"https://assets.example.com/first.png"
+		"image_url":"https://assets.example.com/first.png",
+		"audio":"https://assets.example.com/reference.mp3",
+		"with_audio":true,
+		"generate_audio":false
 	}`)
 	info.PublicTaskID = "task_local_one"
 	info.UpstreamModelName = "seedance-2.0"
@@ -143,7 +164,10 @@ func TestBuildRequestUsesMappedModelAndStableIdempotencyKey(t *testing.T) {
 		"prompt":"test prompt",
 		"duration":4,
 		"resolution":"480p",
-		"image":"https://assets.example.com/first.png"
+		"image":"https://assets.example.com/first.png",
+		"audio":"https://assets.example.com/reference.mp3",
+		"with_audio":true,
+		"generate_audio":false
 	}`, string(body))
 
 	reqOne := httptest.NewRequest(http.MethodPost, "https://upstream.example/api/v1/video-tasks", nil)

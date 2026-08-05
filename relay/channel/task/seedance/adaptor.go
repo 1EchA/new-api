@@ -30,15 +30,18 @@ const normalizedRequestContextKey = "seedance_normalized_request"
 var idempotencyNamespace = uuid.MustParse("59283d9c-743c-4de2-8624-332230d987d7")
 
 type normalizedRequest struct {
-	Model       string   `json:"model"`
-	Prompt      string   `json:"prompt"`
-	Duration    int      `json:"duration"`
-	Resolution  string   `json:"resolution"`
-	AspectRatio string   `json:"aspect_ratio,omitempty"`
-	Image       string   `json:"image,omitempty"`
-	ImageTail   string   `json:"image_tail,omitempty"`
-	Images      []string `json:"images,omitempty"`
-	Video       any      `json:"video,omitempty"`
+	Model         string   `json:"model"`
+	Prompt        string   `json:"prompt"`
+	Duration      int      `json:"duration"`
+	Resolution    string   `json:"resolution"`
+	AspectRatio   string   `json:"aspect_ratio,omitempty"`
+	Image         string   `json:"image,omitempty"`
+	ImageTail     string   `json:"image_tail,omitempty"`
+	Images        []string `json:"images,omitempty"`
+	Video         any      `json:"video,omitempty"`
+	Audio         any      `json:"audio,omitempty"`
+	WithAudio     *bool    `json:"with_audio,omitempty"`
+	GenerateAudio *bool    `json:"generate_audio,omitempty"`
 }
 
 type submitTask struct {
@@ -121,7 +124,8 @@ func normalizeRequest(body []byte) (normalizedRequest, error) {
 	allowed := map[string]bool{
 		"model": true, "prompt": true, "duration": true, "resolution": true,
 		"aspect_ratio": true, "image": true, "image_url": true, "image_tail": true,
-		"images": true, "video": true,
+		"images": true, "video": true, "audio": true,
+		"with_audio": true, "generate_audio": true,
 	}
 	for field := range raw {
 		if !allowed[field] {
@@ -202,6 +206,30 @@ func normalizeRequest(body []byte) (normalizedRequest, error) {
 			return normalizedRequest{}, fmt.Errorf("invalid video: %w", err)
 		}
 	}
+	audioRaw := raw["audio"]
+	if len(audioRaw) > 0 {
+		req.Audio, err = normalizeAudioReferences(audioRaw)
+		if err != nil {
+			return normalizedRequest{}, fmt.Errorf("invalid audio: %w", err)
+		}
+		if req.Image == "" && req.ImageTail == "" && len(req.Images) == 0 && req.Video == nil {
+			return normalizedRequest{}, fmt.Errorf("audio requires at least one image or video reference")
+		}
+	}
+	if value, ok := raw["with_audio"]; ok {
+		var withAudio bool
+		if err := common.Unmarshal(value, &withAudio); err != nil {
+			return normalizedRequest{}, fmt.Errorf("with_audio must be a boolean")
+		}
+		req.WithAudio = &withAudio
+	}
+	if value, ok := raw["generate_audio"]; ok {
+		var generateAudio bool
+		if err := common.Unmarshal(value, &generateAudio); err != nil {
+			return normalizedRequest{}, fmt.Errorf("generate_audio must be a boolean")
+		}
+		req.GenerateAudio = &generateAudio
+	}
 	return req, nil
 }
 
@@ -253,6 +281,17 @@ func normalizeMediaReferenceList(raw json.RawMessage, max int) ([]string, error)
 }
 
 func normalizeVideoReferences(raw json.RawMessage) (any, error) {
+	if value, err := normalizeMediaReference(raw); err == nil {
+		return value, nil
+	}
+	values, err := normalizeMediaReferenceList(raw, 3)
+	if err != nil {
+		return nil, fmt.Errorf("must be an HTTPS URL or an array with at most 3 URLs")
+	}
+	return values, nil
+}
+
+func normalizeAudioReferences(raw json.RawMessage) (any, error) {
 	if value, err := normalizeMediaReference(raw); err == nil {
 		return value, nil
 	}
